@@ -1,32 +1,31 @@
 #!/bin/bash
-# One live session, the standard way (2026-11-24): the PPO trainer is paused for the
-# whole session and resumed however it ends, and play_live.py runs with the standard
-# flags including --tap-mode drag. Training's act delay (14-17 ticks) assumes both.
+# Run one live session: pause a running PPO trainer for the whole session, pick
+# the engine the checkpoint was trained on, and start play_live.py with the
+# standard driver flags (including --tap-mode drag). ./live calls this.
 #
-#   live_ppo/live_session.sh            # dry run (no taps)
-#   live_ppo/live_session.sh --act      # real taps
+#   live_ppo/live_session.sh --checkpoint CKPT          # dry run (no taps)
+#   live_ppo/live_session.sh --checkpoint CKPT --act    # real taps
 #
-# Extra arguments go to play_live.py after the defaults, so they win
-# (e.g. --checkpoint runs/g2_ppo_s2r/snapshots/ep0330000.pth, --seconds 600).
-# Passing --driver-flags REPLACES the standard driver flags below; copy them in if you do.
+# Extra arguments go to play_live.py after the defaults, so they win.
+# Passing --driver-flags replaces the standard driver flags below.
 #
-# Never kills anything: only kill -STOP / kill -CONT on the trainer ("training.ppo_pool")
-# and its child processes, found by pattern at launch. eval_watch.sh, caffeinate and
-# other probes are left alone. The trainer is resumed by an EXIT/INT/TERM/HUP trap, and
-# by a watchdog if this script itself is killed with -9.
+# The trainer ("training.ppo_pool" and its child processes) is paused with
+# kill -STOP so it does not compete for the CPU, and resumed with kill -CONT by an
+# EXIT/INT/TERM/HUP trap, or by a watchdog if this script is killed with -9.
+# Nothing is ever killed.
 
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$PWD
 PATTERN="^[^ ]*python[^ ]* -m training[.]ppo_pool"
 LOCK="$ROOT/runs/live/.live_session.lock"
 
-# Engine per checkpoint (2026-11-27, gen2_l live prep; live_ppo/engine_pick.py): the checkpoint that
-# play_live.py will load (the last --checkpoint in the arguments, else the newest main snapshot) names
-# the engine and CR_P0088 it was trained with, from its run's launch.txt. A checkpoint without a
-# launch.txt (the main run runs/g2_ppo_s2r) keeps the engine exactly as before (CR_LIVE_ENGINE, default
-# build/gen2_c/engine) and CR_P0088 as the caller set it. With a launch.txt, CR_LIVE_ENGINE / CR_P0088
-# may be left unset; set to something else, the session refuses. Checked before anything is paused.
-# The driver repeats the check on the engine it loads and sets the Ghost mode / Bush Goblins itself.
+# Engine per checkpoint (live_ppo/engine_pick.py): the checkpoint that play_live.py
+# will load (the last --checkpoint in the arguments) names the engine and CR_P0088
+# switches it was trained with, in the launch.txt of its folder. Without a launch.txt
+# the engine is CR_LIVE_ENGINE and CR_P0088 is left as the caller set it. If the
+# caller sets them to something other than the launch.txt values, the session
+# refuses. This is checked before anything is paused; the driver repeats the check
+# on the engine it loads.
 CKPT=$(ls -t "$ROOT"/runs/g2_ppo_s2r/snapshots/ep*.pth 2>/dev/null | head -1)
 EFF=$CKPT; prev=""
 for a in "$@"; do
@@ -98,7 +97,7 @@ else
     echo "live_session: trainer paused ($n processes: $PIDS)"
     # watchdog: resumes the trainer if this script dies without running its trap (kill -9).
     # It acts only when the lock still names this session (the trap removes the lock first),
-    # so it can never resume a trainer that a LATER session has paused.
+    # so it can never resume a trainer that a later session has paused.
     ME=$$
     ( trap '' INT HUP TERM
       while kill -0 $ME 2>/dev/null; do sleep 2; done
@@ -110,7 +109,7 @@ fi
 READERS=$(grep -E '^(ROBUST_TOWERS|OPP_KING_READER) *=' "$ROOT/live_ppo/hud_live.py" | sed 's/ *#.*//' | tr '\n' ' ')
 echo "live_session: reader switches (live_ppo/hud_live.py): $READERS"
 ARGS="$*"; MARK="$LOCK/start"; touch "$MARK"
-record_session() {   # session.json in each run dir this session created: settings for later analysis
+record_session() {   # session.json in each run folder this session created
     local d
     for d in $(find "$ROOT/runs/live" -maxdepth 1 -type d -name '20*' -newer "$MARK" 2>/dev/null); do
         printf '{"wrapper": "live_session.sh", "tap_mode": "drag", "trainer_paused": %s, "readers": "%s", "args": "%s", "engine": "%s", "p0088": "%s", "engine_pick": "%s"}\n' \
@@ -122,9 +121,6 @@ echo "live_session: checkpoint $EFF"
 echo "live_session: engine $LIVE_ENGINE, CR_P0088=${CR_P0088-(unset)} for $EFF"
 echo "live_session:   ($PICK_DESC)"
 
-# CR_LIVE_ENGINE (default off -> build/gen2_c as before): another engine root, e.g. build/gen2_j/engine for a
-# pocket-trained checkpoint with --pocket-mask (export CR_P0088 too). 2026-11-26, pocket/data owner.
-# Since 2026-11-27 only for a checkpoint without a launch.txt; others take theirs (engine pick above).
 CR_ENGINE="$LIVE_ENGINE" "$ROOT/.venv/bin/python" "$ROOT/play_live.py" \
     --checkpoint "$CKPT" --seconds 3600 \
     --driver-flags="--loop-timestamps --ability tap --dump-obs --leak-floor 9.5 --elixir-est digit --tap-mode drag --pending-spend" \

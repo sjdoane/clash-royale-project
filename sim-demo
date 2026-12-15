@@ -1,5 +1,5 @@
 #!/bin/bash
-# Simulator demo window (demo/viewer.py) under the final run's simulator settings.
+# Simulator demo window (demo/viewer.py) with the final run's simulator settings.
 #   ./sim-demo                              # pick a case in the window
 #   ./sim-demo --case "Swarm at both bridges"
 cd "$(dirname "$0")" || exit 1

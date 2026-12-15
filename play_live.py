@@ -1,81 +1,50 @@
 #!/usr/bin/env python3
-"""Run a trained checkpoint in a live Clash Royale match, through our perception stack.
+"""Play a live Clash Royale match with a trained checkpoint.
 
-By default this launches live_ppo/driver.py: the engine's live loop
-(engine/perception/live/mvp_loop.py) with our state estimation hooked in (YOLO
-units + tracker, HUD clock and tower numerals, screen hand, opponent plays), run
-with the production flag set state_pipeline.DEFAULT_FLAGS. It runs the preflight
-checks first and keeps everything a run produces, including a recording of every
-frame perception saw, so a run can be audited afterwards:
+Runs the preflight checks, then starts live_ppo/driver.py, which wraps the
+engine's live loop (engine/perception/live/mvp_loop.py) with our state
+estimation: YOLO units and a tracker, HUD clock and tower readers, the hand,
+and opponent plays. ./live calls this through live_ppo/live_session.sh with the
+final checkpoint and the standard flags.
 
-    python play_live.py                       # dry run: watch and decide, no taps
-    python play_live.py --act                 # place real cards
-    python play_live.py --act --seconds 300
-    python play_live.py --replay runs/live/rec_dry1 --replay-from 650 --seconds 60
-                                              # no phone: recorded frames, never taps
-    python play_live.py --stock               # the old path: mvp_loop alone, stock perception
+    python play_live.py --checkpoint CKPT                # dry run: watch and decide, no taps
+    python play_live.py --checkpoint CKPT --act          # place real cards
+    python play_live.py --checkpoint CKPT --replay runs/live/<ts>/raw --seconds 60
+                                                         # recorded frames, no phone, never taps
 
-Flags that choose what runs:
-    --checkpoint P     default remote_results/ppo_league26_ep138708.pth (driver path;
-                       the round-robin winner, training/REPORT_netv2_ppo.md) or
-                       checkpoints/partner/model_weights_ep76728.pth (--stock)
-    --temp T           sampling temperature of the driver's policy (default 0.5, the
-                       setting that checkpoint was selected at; also 0.5 for a generation-2
-                       checkpoint, where it sets which card and where, since 2026-11-23)
-    --det-weights W    unit detector weights for the YOLO side-car (default: DEFAULT_DET
-                       below, chosen by the unit and opponent-play measurements in LIVE.md)
-    --record / --no-record   save every perception frame + timestamps to the run dir
-                       (default on; layout in live_ppo/RECORDING.md); --record-every N
-    --driver-flags S   extra live_ppo/driver.py flags, e.g. "--tap-mode drag"
-    --stock            run mvp_loop directly with its stock readers (no driver, no
-                       detector side-car, no recording), for comparison
+Devices (--device): `mirror` (default) captures macOS's iPhone Mirroring window
+and clicks in it; `iphone` uses WebDriverAgent over USB (ios/SETUP.md).
+Both need ios/geometry.json from engine/perception/tools/calibrate_ios.py.
+`android` (adb) works only with --stock.
 
-Default device `mirror` (ios/SETUP.md): the iPhone shown in macOS's iPhone
-Mirroring window, clicked with the mouse. `iphone` uses WebDriverAgent instead
-(needs Xcode). Both need ios/geometry.json from tools/calibrate_ios.py, and
-preflight 4-5 become: the device answers, the geometry fits the screen.
-`android` (adb) works with --stock only: the driver's readers need the iPhone frame.
+--stock runs the engine's mvp_loop alone with its stock perception and network,
+for comparison; it needs a base-deck checkpoint that this repository does not ship.
 
-A generation-2 (NetV3, `arch: v3`) checkpoint needs the generation-2 engine, chosen with
-the CR_ENGINE environment variable (LIVE.md, "Generation-2 checkpoints"):
-
-    CR_ENGINE=build/gen2/engine python play_live.py --checkpoint runs/bc3/g2_big_L0_H10/ep4.pth
-
-The driver then takes its defaults from the checkpoint: 2 decisions a second, the
-observation tail and the opponent-state section on, no gen-1 crutches (tactical layer,
-solvency gate, leak floor), plays in flight masked. --tactical turns the tactical
-officer and the solvency gate back on for it.
+A generation-2 (NetV3) checkpoint needs the engine it was trained on, chosen
+with the CR_ENGINE environment variable (live_ppo/engine_pick.py reads it from
+the checkpoint's launch.txt).
 
 Preflight (any failure stops the run before a frame is read):
-    1. engine patches applied (patches/apply_patches.py --check)
-    2. the checkpoint loads, carries the deck its path expects and matches the net:
-       driver path, the ppo_bc26 training deck (2.6 Hog Cycle with the Evolution /
-       Hero ids, read from live_ppo/driver.py's TRAIN_DECK) and the one-ability-slot
-       net; --stock, the base-id 2.6 deck and the stock net
-    3. driver path: the detector weights and the side-car's interpreter exist
-    4. exactly one device over adb (BlueStacks lists itself twice; deduped)
-    5. the device is 1080x1920, the size the actuator's tap mapping assumes
+    1. the checkpoint loads, carries the deck the driver expects and matches
+       the network code (training/net_v3.py hash, observation size, card ids)
+    2. driver path: the detector weights and the side-car interpreter exist
+    3. the device answers and the calibrated geometry fits its screen
 
-With --act the loop starts immediately after preflight. --replay refuses --act.
-
-Everything lands in runs/live/<timestamp>/:
-    live.log           the loop's full output, errors and tracebacks included
-    placements.jsonl   one line per issued placement (--confirm-log)
-    run.json           checkpoint, sha256, device, args, command, exit code
+Each run writes to runs/live/<timestamp>/:
+    live.log           the loop's full output
+    placements.jsonl   one line per issued placement
+    run.json           checkpoint, sha256, device, arguments, command, exit code
   and on the driver path:
     perception.jsonl   one line per decision: everything the policy was fed
     overlay/           one annotated frame per decision
     latency.jsonl, board_age.csv   timing (live_ppo/latency_report.py reads them)
-    raw/, raw.yolo.jsonl           the recording: every frame, a timestamp per frame,
-                       the detector's live boxes (live_ppo/RECORDING.md)
-    match_sbs.mp4      rendered after the run ends (also after Ctrl-C; --no-video skips):
-                       the game with detector boxes beside the policy's board
-                       (live_ppo/match_video.py)
+    raw/, raw.yolo.jsonl           every captured frame with a timestamp and the
+                       detector's boxes (live_ppo/RECORDING.md)
+    match_sbs.mp4      the game with detector boxes beside the policy's board,
+                       rendered after the run (--no-video skips it)
 
-The match runs about 3-5 minutes with overtime; --seconds defaults to 420 so
-the loop outlasts it. Start the loop with the battle already loading or on
-screen. --ensure-match is not exposed: its taps are not scaled for
-1080x1920 yet.
+A match lasts 3-5 minutes with overtime; --seconds defaults to 420 so the loop
+outlasts it. Start the loop with the battle loading or on screen.
 """
 import argparse
 import datetime as dt
@@ -90,40 +59,30 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
-# CR_ENGINE: an engine root other than REPO/engine (the generation-2 copy, build/gen2/engine).
-# live_ppo/driver.py and training/common.py read the same variable; the driver is started in
-# that engine's perception/ directory.
+# CR_ENGINE selects an engine root other than REPO/engine. live_ppo/driver.py and
+# training/common.py read the same variable; the driver is started in that engine's
+# perception/ directory.
 ENGINE = (Path(os.environ["CR_ENGINE"]).expanduser().resolve() if os.environ.get("CR_ENGINE")
           else REPO / "engine")
 LOOP = ENGINE / "perception" / "live" / "mvp_loop.py"
 DRIVER = REPO / "live_ppo" / "driver.py"
 sys.path.insert(0, str(REPO / "live_ppo"))
-from state_pipeline import DEFAULT_FLAGS  # noqa: E402  the production driver flag set
+from state_pipeline import DEFAULT_FLAGS  # noqa: E402
 
-# --stock: the partner checkpoint, base-id 2.6 deck, stock net.
+# --stock: base-id 2.6 deck and the engine's stock network.
 STOCK_CKPT = REPO / "checkpoints" / "partner" / "model_weights_ep76728.pth"
 DECK_26 = [15, 6, 25, 40, 24, 72, 33, 7]
-# Driver path: the round-robin winner among the ppo_bc26-deck checkpoints
-# (training/REPORT_netv2_ppo.md, remote_results/rr/final.log), selected at T = 0.5.
+# Default for the driver path when --checkpoint is not given: a generation-1
+# checkpoint, sampled at temperature 0.5. It is not shipped.
 DRIVER_CKPT = REPO / "remote_results" / "ppo_league26_ep138708.pth"
 DRIVER_TEMP = 0.5
-# A generation-2 (v3) checkpoint: WHAT / WHERE temperature 0.5 (WHEN stays 1.0, bias 0). Until 2026-11-23
-# this was 1.0, the training temperature, and both live sessions of that day ran at 1.0. Measured on
-# ep0121202, 1,000 held-out matches under the live2 condition: 59.7 % at 1.0, 69.5 % at 0.5 (+9.8 +- 1.5),
-# 70.6 % at 0.25; with act delay 4,7,1: 60.2 % at 1.0, 67.7 % at 0.5
-# (evals/ghost_g2_ppo_s2r_ep0121202_live2_*_ec_20261123.json). --temp 1.0 gives the old behaviour.
+# Generation-2 (v3) checkpoints: temperature 0.5 for the card and the tile (the
+# play/wait decision stays at 1.0). In 1,000 held-out simulated matches this won
+# about 10 points more often than the training temperature of 1.0. --temp 1.0
+# restores sampling at the training temperature.
 V3_TEMP = 0.5
-# Unit detector weights for the driver's YOLO side-car.
-DET_V2 = REPO / "data" / "det" / "runs" / "v2" / "weights" / "best.pt"     # 191 classes
-DET_B = REPO / "runs" / "det_v3_pod" / "ab" / "B" / "weights" / "last.pt"  # 198 classes
-# Round 3 (2026-11-20): a copy of runs/det_r3_pod/train/weights/last.pt, 198 classes.
-# Why it is the default: LIVE.md "Detector".
-DET_R3 = REPO / "data" / "det" / "runs" / "r3" / "weights" / "best.pt"
-# Round 5 (2026-11-23): round 3 fine-tuned on our own live matches, a copy of
-# runs/det_r5_pod_live2/live/weights/last.pt, same 198 classes. Default since 2026-11-23.
-DET_R5 = REPO / "data" / "det" / "runs" / "r5" / "weights" / "best.pt"
-# Round 6 (2026-11-27): r5 fine-tuned further (slot 180 mirror -> three-musketeers, Hero Mini PEKKA, Electro Giant),
-# 198 classes in classes_round2.json order. Default since 2026-11-27; revert: DEFAULT_DET = DET_R5. LIVE.md "Why r6".
+# Unit detector weights for the driver's YOLO side-car: YOLOv8, 198 classes, fine-tuned
+# on our own live matches (scripts/fetch_assets.sh downloads it).
 DET_R6 = REPO / "data" / "det" / "runs" / "r6" / "weights" / "best.pt"
 DEFAULT_DET = DET_R6
 SIDECAR_PYTHON = REPO / ".venv-det" / "bin" / "python"
@@ -134,17 +93,6 @@ IOS_GEOMETRY = REPO / "ios" / "geometry.json"
 def fail(msg: str) -> None:
     print(f"preflight FAILED: {msg}", file=sys.stderr)
     sys.exit(2)
-
-
-def check_patches() -> None:
-    out = subprocess.run([sys.executable, str(REPO / "patches" / "apply_patches.py"),
-                          "--check"], capture_output=True, text=True)
-    lines = [l for l in out.stdout.splitlines() if l.strip()]
-    bad = [l for l in lines if not l.rstrip().endswith(": applied")]
-    if out.returncode != 0 or bad or not lines:
-        fail("engine patches not all applied:\n  " + "\n  ".join(bad or [out.stderr])
-             + "\n  run: python patches/apply_patches.py")
-    print(f"patches: {len(lines)} applied")
 
 
 def driver_train_deck() -> list:
@@ -179,9 +127,9 @@ def check_checkpoint_v3(path: Path, blob: dict) -> dict:
         policy_v3.check(blob, path=str(path), engine_gen2=gen2, engine=str(ENGINE),
                         driver_deck=driver_train_deck(), train_deck=TC.HOG26_DECK)
         _, meta = OC.load_policy_v3(str(path), blob)
-    except ValueError as exc:                          # V3Error is one
-        fail(f"{exc}\n  a generation-2 checkpoint runs as:\n  CR_ENGINE={REPO / 'build' / 'gen2' / 'engine'} "
-             f".venv/bin/python play_live.py --checkpoint {path}")
+    except ValueError as exc:                          # V3Error is a ValueError
+        fail(f"{exc}\n  a generation-2 checkpoint needs the engine it was trained on: set CR_ENGINE "
+             f"to that engine (live_ppo/engine_pick.py reads it from the checkpoint's launch.txt)")
     finally:
         if not had:     # training.common sets a default the hand reader must not see
             os.environ.pop("CLASH_DECK", None)
@@ -202,11 +150,10 @@ def check_checkpoint_v3(path: Path, blob: dict) -> dict:
 
 
 def check_checkpoint(path: Path, stock: bool = False) -> dict:
-    """The checkpoint loads, carries the deck its path expects and matches the net
-    that path builds. Driver path: the ppo_bc26 deck and the one-ability-slot net
-    (or a net_v2), as live_ppo/driver.py's PPOPolicy loads it; a generation-2
-    checkpoint goes to check_checkpoint_v3. --stock: the base-id 2.6 deck and the
-    stock net."""
+    """Check that the checkpoint loads, carries the deck its path expects and fits
+    the network that path builds. Driver path: the driver's training deck and the
+    one-ability-slot network (or a net_v2); generation-2 checkpoints go to
+    check_checkpoint_v3. --stock: the base-id 2.6 deck and the stock network."""
     import torch
     if not path.is_file():
         fail(f"no checkpoint at {path}")
@@ -384,7 +331,9 @@ def mirror_preflight(geometry: Path) -> int:
 
 
 def check_mirror(geometry: Path) -> None:
-    """Check the live window in an isolated process before starting the driver."""
+    """Check the mirror window in a separate process before starting the driver:
+    touching the window from this process, which then starts the capture loop,
+    can hang the loop."""
     if not geometry.is_file():
         fail(f"no geometry at {geometry}. During a Training Camp battle run:\n  "
              "cd engine/perception && ../../.venv/bin/python tools/calibrate_ios.py "
@@ -420,8 +369,8 @@ def build_cmd(args, run_dir: Path, capture: list, checkpoint: Path, arch: str = 
             "--confirm-log", str(run_dir / "placements.jsonl")]
     if args.act:
         loop.append("--act")
-    # The driver's checkpoint was trained and evaluated without the engine's tactical
-    # layer, and loses with it (LIVE.md, "The tactical layer"); the stock net needs it.
+    # The generation-2 checkpoints were trained and evaluated without the engine's
+    # tactical layer (Cannon/Fireball advisor and solvency gate); the stock network needs it.
     if args.no_tactical or not (args.stock or args.tactical):
         loop.append("--no-tactical")
     if args.ignore_staleness:
@@ -465,7 +414,7 @@ def parse_args(argv=None):
                          "driver path, so this only changes --stock")
     ap.add_argument("--tactical", action="store_true",
                     help="driver path: turn the engine's Cannon/Fireball advisor and "
-                         "solvency gate back on (the default before 2026-11-20)")
+                         "solvency gate back on")
     ap.add_argument("--reserve", type=float, default=4.0,
                     help="elixir the solvency gate holds while nothing attacks")
     ap.add_argument("--ignore-staleness", action="store_true")
@@ -529,9 +478,8 @@ def main() -> int:
     if not iphone and not adb:
         fail("adb not on PATH (brew install android-platform-tools)")
 
-    check_patches()
     if os.environ.get("CR_ENGINE"):
-        print(f"engine: {ENGINE} (CR_ENGINE; the patch check above is engine/'s)")
+        print(f"engine: {ENGINE} (CR_ENGINE)")
     ckpt = check_checkpoint(args.checkpoint.resolve(), stock=args.stock)
     if not args.stock:
         check_detector(args.det_weights.resolve())

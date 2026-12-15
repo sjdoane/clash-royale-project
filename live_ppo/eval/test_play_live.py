@@ -166,7 +166,6 @@ def test_act_launches_driver_without_preview_or_prompt(tmp_path, monkeypatch):
     args = P.parse_args(["--act", "--no-video"])
     monkeypatch.setattr(P, "parse_args", lambda: args)
     monkeypatch.setattr(P, "REPO", tmp_path)
-    monkeypatch.setattr(P, "check_patches", lambda: None)
     monkeypatch.setattr(P, "check_checkpoint", lambda *a, **kw: {"arch": "v3"})
     monkeypatch.setattr(P, "check_detector", lambda path: None)
     monkeypatch.setattr(P, "check_mirror", lambda geometry: None)

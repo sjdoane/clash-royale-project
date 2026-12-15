@@ -1,12 +1,11 @@
 #!/bin/bash
-# Rebuild the data that is NOT shipped (it all comes from the IL_Replay dataset on
-# Hugging Face, which has no licence: download it yourself, keep it private, never
-# commit it). Each step skips what already exists.
+# Rebuild the data that is not shipped. It all comes from the IL_Replay dataset on
+# Hugging Face, which has no licence: download it yourself and keep it private.
+# Each step skips what already exists.
 #
-#   scripts/build_data.sh ghosts     # ~2 GB download + ~5 min: replay opponents + deck pool
-#                                    #   (needed for ghost evaluations and for PPO training)
-#   scripts/build_data.sh bc         # + the behaviour-cloning datasets (hours, ~46 GB on disk)
-#                                    #   (needed to retrain the clones, or for PPO's cloning loss)
+#   scripts/build_data.sh ghosts     # about 2 GB download and 5 min: replay opponents and deck pools
+#                                    #   (needed for replay evaluations and for PPO training)
+#   scripts/build_data.sh bc         # also the imitation datasets (hours, about 46 GB on disk)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PY=.venv/bin/python
@@ -21,8 +20,8 @@ bash video_dataset/fetch_il_replay.sh                                   # data/i
 [ -d data/ghost/v1 ]                        || $PY -I training/ghost_data.py build --procs "$PROCS"
 [ "$what" = bc ] || { echo "ghost store and deck pools ready"; exit 0; }
 
-# The released clones were built with the engine at tag gen2-data (patch 0046). Building with
-# the newer engine works too; rows then differ slightly from the released checkpoints' data.
+# The released imitation checkpoints were trained on data built with an older engine (fork tag
+# gen2-data). Building with the current engine works too; rows then differ slightly.
 for set in hog_g2 all_g2; do
   root=data/bc2/$set
   [ -f "$root/READY" ] && continue
@@ -31,4 +30,4 @@ for set in hog_g2 all_g2; do
   $PY -m training.replay_bc build --root "$root" --convention conv2g --grid 5 --mirror $mirror --procs "$PROCS"
   $PY -m training.replay_bc finish --root "$root"
 done
-echo "BC datasets ready: data/bc2/hog_g2, data/bc2/all_g2"
+echo "imitation datasets ready: data/bc2/hog_g2, data/bc2/all_g2"
