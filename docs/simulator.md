@@ -40,6 +40,6 @@ load on a mismatch.
 
 ## Viewer
 
-`engine/web/viewer.html` replays a recorded simulated match (the image in the README).
+`engine/web/viewer.html` replays a recorded simulated match ([example](img/sim_viewer.jpg)).
 `./sim-demo` (`demo/viewer.py`) plays prepared cases with the final policy; `demo/scenarios.py`
 defines them, and `demo/exact/` replays the lead-in of a recorded live push in the simulator.

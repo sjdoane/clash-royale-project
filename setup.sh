@@ -37,4 +37,4 @@ echo "== check that the engine imports with the final run's settings (scripts/si
 scripts/sim_env.sh "$PY" -c "from training import common as C; print('engine OK:', C.ENGINE, '| obs', C.CE.NUM_CHANNELS, 'channels')"
 
 echo
-echo "Done. Next: scripts/fetch_assets.sh, then see README.md"
+echo "Done. Next: scripts/fetch_assets.sh, then see docs/"
