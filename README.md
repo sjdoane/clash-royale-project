@@ -1,11 +1,12 @@
-> **Agents and new readers: start with [AGENTS.md](AGENTS.md)** (current state 2026-11-27, layout, checkpoints, latest reports).
+> **Agents and new readers: start with [AGENTS.md](AGENTS.md)** (current state 2026-12-14, the final checkpoint of the course report, layout, checkpoints, latest reports).
 
 # Clash Royale agent: simulator, training, live play
 
 A Hog 2.6 agent trained in a C++ Clash Royale simulator. It learns first from
-recorded human matches (behaviour cloning), then improves with PPO against a
-pool of opponents. The same policy can then play the real game on an iPhone
-through screen capture and a unit detector.
+recorded human matches (imitation learning), then improves with PPO against a
+pool of opponents. The same policy plays the real game on an iPhone through
+screen capture and a unit detector. This branch holds the code, simulator and
+commands behind the AME 505 final report (December 2026).
 
 ![A simulated match in the replay viewer](docs/img/sim_viewer.jpg)
 *A simulated match in `engine/web/viewer.html`. Our agent (bottom) plays Hog 2.6. Each tick carries the policy's value estimate and the card it chose.*
@@ -20,140 +21,121 @@ IL_Replay human matches ──► behaviour cloning ──► PPO vs opponent po
 
 | Piece | Where |
 |---|---|
-| Simulator (C++, pybind11), scripted teacher, replay viewer | `engine/`, a submodule pointing at our fork [sjdoane/ClashRoyaleAi](https://github.com/sjdoane/ClashRoyaleAi) on branch `gen2` |
+| Simulator (C++, pybind11), scripted teacher, replay viewer | `engine/`, a submodule pointing at our fork [sjdoane/ClashRoyaleAi](https://github.com/sjdoane/ClashRoyaleAi), branch `gen2-patches-0092-0093` (patches 0001-0093, one commit each) |
 | Our engine changes (stat audit, timing, body sizes, pathing and more) | `patches/` (already applied on the fork; see `patches/README.md`) |
-| Training: data builders, BC, PPO, opponent pool, rewards, sim-to-real | `training/` |
-| Evaluation scripts and configs | `training/eval_ghost.py`, `evals/` |
-| Live play: capture, detection, state estimate, taps | `play_live.py`, `live_ppo/`, `ios/` |
+| The final run's simulator settings (30 mechanics switches, site hooks) | `scripts/sim_env.sh`, `scripts/sim_env.txt`, `training/fix/` |
+| Training: data builders, imitation, PPO, opponent pool, rewards, sim-to-real | `training/` |
+| The report's evaluation panel (240 fixed simulator games) | `evals/panel/` |
+| Simulator demo window | `./sim-demo`, `demo/` |
+| Live play: capture, detection, state estimate, taps | `./live`, `play_live.py`, `live_ppo/`, `ios/` |
 | Detector training data tools | `video_dataset/` |
-| Notes from the live sessions and the training plan | `docs/notes/` |
+| Notes and reports from development | `docs/notes/`, `docs/reports/` |
 
-## Quick start (a few minutes, macOS or Linux)
+## Reproduce the report (macOS on Apple Silicon)
 
-You need `git`, [`uv`](https://docs.astral.sh/uv/) and `cmake` (on macOS: `brew install uv cmake`).
+You need `git`, [`uv`](https://docs.astral.sh/uv/), `cmake` and `curl` (on macOS: `brew install uv cmake`).
 
 ```bash
+# 1. Install: Python 3.11 environment and the simulator built from the submodule (patches 0001-0093)
 git clone --recurse-submodules https://github.com/sjdoane/clash-royale-project.git
 cd clash-royale-project
-./setup.sh                      # Python 3.11 venv, builds the simulator module
-scripts/fetch_assets.sh         # trained weights (private repo: ask Sam for access)
-.venv/bin/python play_sim.py    # one match against the scripted teacher
+./setup.sh
+scripts/fetch_assets.sh            # the five model files of release v3 (about 115 MB, no sign-in)
+
+# 2. Main result: the fixed panel of 240 simulator games (about 4 minutes on one core)
+scripts/sim_env.sh .venv/bin/python -m evals.panel --checkpoint checkpoints/final/ep0686969.pth --out result.json
+#    the imitation baseline on the same 240 games
+scripts/sim_env.sh .venv/bin/python -m evals.panel --checkpoint checkpoints/il_g3j_L13_ep4.pth --out result_il.json
+
+# 3. Simulator demo (a window; pick a case and press Start)
+./sim-demo
+
+# 4. Live demo (iPhone with Clash Royale, mirrored to the Mac: see ios/SETUP.md)
+./setup.sh --live
+./live
 ```
 
-`play_sim.py` prints the result and saves `replays/match.json`. To watch it,
-open `engine/web/viewer.html` in a browser, click **Choose File** and pick the
-replay.
+`scripts/sim_env.sh` runs a command with the final run's simulator settings: the engine in
+`engine/`, its 30 `CR_P0088` mechanics switches and the site hooks in `training/fix` (pocket mask,
+projected affordability, imitation label fixes). Every simulator command below runs under it.
 
-```bash
-.venv/bin/python play_sim.py --games 50                  # win rate over 50 seeds
-.venv/bin/python play_sim.py --rung 10                   # strongest teacher (0 = passive)
-.venv/bin/python play_sim.py --deck "golem,night witch,baby dragon,lumberjack,tornado,lightning,barbarian barrel,mega minion"
-.venv/bin/python play_sim.py --weights checkpoints/bc_init.pth   # the behaviour clone, before PPO
-```
+**Step 2** prints the score and writes every game (outcome, crowns, tower HP, cards played) to
+`result.json`. From a fresh clone the final checkpoint wins **162 of 240** (clone opponent 100 of 120,
+scripted teacher 62 of 120) and the imitation policy **66 of 240**. The report gives 160 for the final
+checkpoint, the evaluation stored during training: 231 of its 240 games are identical to this run, and
+the 9 that differ (games 12, 24, ..., 108) also differ when the panel is replayed on the training Mac. The panel's 120 seeds
+(29240000-29240119) fix the games and the policy's action sampling; each seed is played against the
+frozen imitation "clone" and against the scripted teacher, with the 19 decks real opponents used in
+our live games (`evals/panel/fixtures.json`, card lists only). `--n 24` runs the first 24 games as a
+quick check; `--baseline result_il.json` adds a paired comparison.
 
-The assets (private release, about 120 MB):
+**Step 3** opens `demo/viewer.py`. Cases: Hog Rider at the bridge (no tower HP lost), a Goblin Barrel
+push replayed from a live match (no HP lost), a swarm at both bridges (about 3,251 HP lost; the IL
+variant shows the imitation policy in the same case). Without a display:
+`./sim-demo --export --case "Swarm at both bridges"` writes the case as a video to `demo/media/` and
+prints the plays and the HP lost. Card pictures are optional (`data/card_art/cards-150/`, not shipped);
+without them the units are drawn as labelled circles.
 
-| File | What it is |
-|---|---|
-| `ppo_latest.pth` | PPO, episode 143,398, the latest snapshot |
-| `ppo_ep0121202.pth` | PPO, episode 121,202, the one we deployed live |
-| `bc_init.pth` | Behaviour clone of Hog 2.6 players; PPO starts from it |
-| `bc_clone_any.pth` | Behaviour clone of all players; an opponent in the pool |
-| `detector_r3.pt` | YOLO unit detector for live play (`--no-det` skips it) |
-| `meta_api_pool.json` | Current meta decks from the official API, used as opponent decks |
+**Step 4** needs an iPhone, a Mac with iPhone Mirroring, a Clash Royale account and Xcode's command
+line tools (`swiftc`). `./live` loads `checkpoints/final/ep0686969.pth` (its engine and switches come
+from `checkpoints/final/launch.txt`) and the detector `data/det/runs/r6/weights/best.pt`, and saves
+each run to `runs/live/<timestamp>/`. `./live --play N` also starts N matches from the menus. Use it
+only in Training Camp or a friendly match the other player agreed to, never on ladder.
+`docs/notes/LIVE.md` has the options and what went wrong in each session.
 
-`ppo_latest.pth` against the scripted teacher (30 matches each):
-rung 3 80%, rung 6 33%, rung 10 37%. The teacher was only a small part of
-training (10% of the opponent pool), so this is a sanity check, not the
-headline number.
+## Model files (release v3)
 
-## Results
+`scripts/fetch_assets.sh` downloads these from the `v3` release of this repository and checks
+their SHA-256.
 
-![Win rate against held-out real-player replays during PPO training](docs/img/training_curve.png)
-
-Each point is 1,000 simulated matches against 421 held-out replays of real
-matches in which one player used Hog 2.6. The agent takes that player's seat
-and the opponent replays its recorded moves.
-
-| Policy | vs held-out replays | under live conditions* |
+| File | Placed at | What |
 |---|---|---|
-| BC clone (`bc_init.pth`) | 49.3% | |
-| PPO ep 50,513 | 61.4% | |
-| PPO ep 121,202 (deployed) | **66.4%** | 67.7% |
-| PPO ep 143,398 (latest) | 64.7% | |
+| `final_ep0686969.pth` | `checkpoints/final/ep0686969.pth` | Final PPO checkpoint (episode 686,969): the panel result and live play |
+| `demo_final.pth` | `checkpoints/demo_final.pth` | PPO checkpoint the simulator demo loads (episode 625,873 of the same lineage) |
+| `il_g3j_L13_ep4.pth` | `checkpoints/il_g3j_L13_ep4.pth` | Imitation policy: PPO's starting point and the panel baseline |
+| `clone_all3j_ep5.pth` | `checkpoints/clone_all3j_ep5.pth` | Imitation of all players' decks: the panel's reactive opponent |
+| `detector_r6.pt` | `data/det/runs/r6/weights/best.pt` | YOLOv8 unit detector, round 6 (live play only) |
 
-\*Observation noise, an estimated elixir bar, act delay and sampling
-temperature, as the live driver sees and acts.
-
-**The simulator result does not carry over to the real game yet: 0 wins
-in 21 live matches on the iPhone against real players.** Replays
-are easier than real opponents, because a replay cannot react. The live
-perception also misses units. The live failure analysis is in
-`docs/notes/LIVE.md`.
-
-## Evaluate
-
-```bash
-scripts/build_data.sh ghosts    # once: replay opponents and deck pools (1.8 GB download, then about 2 min)
-.venv/bin/python -m training.eval_ghost --weights checkpoints/ppo_latest.pth --label latest \
-    --n 1000 --procs 8 --tail-noise spells --no-human --out evals/latest.json
-evals/tools/eval_pair.sh checkpoints/ppo_latest.pth latest 20261123   # clean plus three live conditions
-```
-
-`play_sim.py --games N` needs no data and is the quickest check against the
-scripted teacher.
+Checkpoints refuse to load when the network code (`training/net_v3.py`), the observation size or the
+engine's card ids do not match, so a successful panel run also checks the build.
 
 ## Train
 
-```bash
-scripts/build_data.sh ghosts    # needed for PPO
-scripts/build_data.sh bc        # only to retrain BC or use PPO's cloning loss (hours, about 46 GB)
-
-# behaviour cloning (the released clones are bc_init = ep4 and bc_clone_any = ep5)
-.venv/bin/python -m training.bc_train --data data/bc2/hog_g2 --name g2_big_L0_H10 --lead 0 --what-h 10 \
-    --epochs 12 --core-hidden 1024 --core-layers 3
-.venv/bin/python -m training.bc_train --data data/bc2/all_g2 --name all_big_L0_H10 --groups all --lead 0 \
-    --what-h 10 --epochs 6 --core-hidden 1024 --core-layers 3
-
-# PPO from bc_init.pth against the opponent pool (resumes automatically, SIGTERM saves)
-NO_BC=1 DEVICE=mps NUM_ENVS=12 RUN=my_run training/run_g2_ppo_s2r.sh   # DEVICE=cuda on a GPU box
-tail -f runs/logs/my_run.log
-```
-
-The original run took about 12 hours on an Apple-silicon Mac to reach episode 120k.
-Snapshots go to `runs/<run>/snapshots/`, and `play_sim.py --weights` or
-`eval_ghost` take any of them. The header of `training/run_g2_ppo_s2r.sh`
-explains every flag and change during the run. `training/README.md`,
-`training/SIM2REAL_REPORT.md` and `docs/notes/TRAINING_PLAN.md` cover the
-design.
-
-Tests: `.venv/bin/python -m pytest training/tests -q`. Run
-`scripts/build_data.sh ghosts` first, because about ten tests read
-`data/ghost/v1`. One test is a known open failure, marked xfail.
-
-To change the simulator, edit `engine/` (fork branch `gen2`) and rebuild with
-`./setup.sh`. A gameplay change makes old win rates incomparable.
-
-## Live play (iPhone, Training Camp or a friendly only)
-
-![Live overlay: detections, the state estimate and the policy's choice](docs/img/live_overlay.jpg)
-*Two frames from a live match. Boxes are detector output, the panel shows the state the policy sees and its chosen card and tile. Player names are blurred.*
-
-The phone screen is captured through macOS iPhone Mirroring. The detector and
-the state estimator turn each frame into the simulator's observation, and the
-policy's play is tapped back through the mirroring window. Clash Royale
-blocks emulators, so a real phone is required.
+Training cannot be repeated exactly: the final policy comes from several resumed PPO runs whose
+settings and data changed along the way, and the 12 simulators run asynchronously. The commands
+below are the ones the final runs used. They need data that is not shipped: the IL_Replay datasets
+(`scripts/build_data.sh`, see below) and, for the PPO opponent pool, replays and decks from our live
+matches (`data/ghost/live3_1128d`, private; set its share to 0 in `--pool-override` to train without).
 
 ```bash
-./setup.sh --live                       # detector venv
-# one-time phone setup: ios/SETUP.md
-.venv/bin/python play_live.py          # watch only, no taps (policy: checkpoints/ppo_ep0121202.pth)
-.venv/bin/python play_live.py --act    # plays
+scripts/build_data.sh ghosts       # replay opponents and deck pools (IL_Replay download)
+scripts/build_data.sh bc           # imitation datasets (hours, about 46 GB)
+
+# Imitation. The shipped il_g3j_L13_ep4 is epoch 4 of this 12-epoch schedule. It was trained on the
+# engine at patch 0089 (fork commit 99dd51a) with these 11 switches, on data/bc2/hog_g3j, which was
+# rebuilt from hog_g2 with tools that are not in this repository.
+CR_ENGINE=$PWD/engine PYTHONPATH=$PWD/training/fix/site PYTHONDONTWRITEBYTECODE=1 \
+CR_P0088=tornado,jump,log,turret,king,speed,bankrows,stomp,jumpcol,pocketcells,kingpath \
+CR_POCKET_MASK=1 CR_POCKET_REBUILT=1 CR_POCKET_TABLE=verified CR_POCKET_WHERE_AT_LANDING=0 \
+CR_IMIT_INFLIGHT=1 CR_IMIT_BADKEEP=1 CR_IMIT_AFFORD=1 CR_IMIT_BADWHAT=1 \
+  .venv/bin/python training/fix/imit_launch_bw.py --data data/bc2/hog_g3j --name g3j_L13_Wnone_pk_fxafbw \
+  --lead 13 --what-h none --groups 1,2 --epochs 12 --lr 1e-3 --warmup 200 --core-hidden 1024 --core-layers 3 \
+  --procs 3 --device mps
+
+# PPO: the final run's arguments (run outcome2hz_1201, which resumed run final24_1129's state at about
+# episode 647,000; that run resumed the PPO lineage that started from the imitation policy). Besides
+# the IL_Replay data it reads files that are not shipped: --anchor-ckpt, the exploiter checkpoints and
+# --bc-noise-root (imitation-data cache), and the live replay store data/ghost/live3_1128d.
+scripts/sim_env.sh .venv/bin/python -m training.ppo_pool $(cat training/final_run_args.txt)
 ```
 
-Use it only in Training Camp or a friendly match the other player agreed to.
-Never use it on ladder. `docs/notes/LIVE.md` has the options, the
-dump/replay tools and what went wrong in each session.
+PPO resumes from `runs/<run>/run/state.pth` when it exists and writes snapshots to
+`runs/<run>/run/snapshots/`. `training/README.md`, `training/SIM2REAL_REPORT.md` and
+`docs/notes/TRAINING_PLAN.md` cover the design. Tests: `.venv/bin/python -m pytest training/tests -q`
+(about ten read `data/ghost/v1`).
+
+To change the simulator, edit `engine/` and rebuild with `./setup.sh`. A gameplay change makes old
+win rates incomparable; new behaviour goes behind a default-off `CR_P0088` switch.
 
 ## Data and licensing
 

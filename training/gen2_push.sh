@@ -16,7 +16,7 @@ REPO=$(pwd)
 GEN2_DATA=${GEN2_DATA:-}   # empty: engine + training only (the dataset comes later)
 STAGE=${STAGE:-/tmp/gen2_stage}
 SSH="ssh -o ControlPath=$HOME/.ssh/cm-balerion -o BatchMode=yes"
-HOST=sjdoane@10.136.111.239
+HOST=user@balerion
 DEST=cr-robot-gen2
 
 ssh -o ControlPath="$HOME/.ssh/cm-balerion" -O check $HOST 2>/dev/null \
