@@ -1,8 +1,7 @@
 """Which own-half cells pull our Hog Rider off the tower, per defensive building, lane and the Hog's row when the
-building is placed? Engine probe for the building-heavy teacher (training/bld_teacher.py), 2026-11-26.
+building is placed. Engine probe for the building-heavy teacher (training/bld_teacher.py).
 
-usage: CR_ENGINE=$PWD/build/gen2_j/engine CR_P0088=tornado,jump,log,turret,king,speed,bankrows,stomp,jumpcol,pocketcells,kingpath \
-         PYTHONDONTWRITEBYTECODE=1 .venv/bin/python evals/tools/bld_pull_probe.py --out evals/bld_opp/pull_gen2j.json
+usage: scripts/sim_env.sh .venv/bin/python evals/tools/bld_pull_probe.py --out pull.json
 
 A lone Hog (team 0) is placed at world (x0, 14) and walks its lane. When its world y first reaches the row r, a snapshot
 is taken and, for every legal own-frame cell of team 1, the building is placed there (team 1 at 10 elixir; it lands
@@ -106,9 +105,11 @@ if __name__ == "__main__":
 
 
 def compact(probe_path, out_path, topk=8):
-    """The table training/bld_teacher.py reads: per (card, side, row) the cells ranked by the mean Hog hits over the
-    side's three x0 and the rows r-1, r, r+1 (weights 1/4, 1/2, 1/4: the building lands within about a decision of
-    the row), ties broken by distance to the King-front centre pull (8.5 +- 1.5, 10) (where people put it)."""
+    """Build the table training/bld_teacher.py reads.
+
+    Per (card, side, row), cells are ranked by mean Hog hits over the side's three x0 and the rows r-1, r, r+1
+    (weights 1/4, 1/2, 1/4, since the building lands within about a decision of the row). Ties go to the cell
+    nearest the King-front centre pull (8.5 +- 1.5, 10), where people usually place it."""
     import numpy as np
     D = json.load(open(probe_path))
     rows = [float(r) for r in D["rows"]]

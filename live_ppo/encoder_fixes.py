@@ -1,13 +1,11 @@
-"""Live-side corrections to perception_encoder.encode, found by
-live_ppo/eval/live_vs_sim.py (engine observation vs live encoding of the same
-constructed state). Applied by driver.EvoEncoder and by the IL export, so the
+"""Live-side corrections to perception_encoder.encode, found by comparing the
+engine observation with the live encoding of the same constructed state. Applied by driver.EvoEncoder and by the IL export, so the
 policy reads the same thing live, in imitation data and in the simulator.
 
 1. A destroyed tower leaves the board. The engine removes the tower entity, so
    its cells read zero in EVERY channel (count, anti-air, DPS, range, ...). The
-   stock encoder copies the fresh board and only rescales the HP channel, so a
-   dead tower kept its attribute footprint: 13-15 of 60 constructed states
-   disagreed on the count/attribute planes before this.
+   stock encoder copies the fresh board and only rescales the HP channel, so
+   without this a dead tower would keep its attribute footprint.
 """
 from __future__ import annotations
 

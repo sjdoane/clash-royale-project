@@ -1,8 +1,5 @@
-"""hud_live.TowerHPFilter on the three misreads of the first live match
-(runs/live/20261120-093139, our own Princesses; reads copied from its frames).
-
-    .venv/bin/python -m pytest -q live_ppo/eval/test_tower_filter.py
-"""
+"""Tests for hud_live.TowerHPFilter on tower numeral misreads (dropped digits, occluded numerals,
+low-confidence falls), with reads taken from recorded frames of our own Princess towers."""
 import sys
 from pathlib import Path
 
@@ -71,7 +68,7 @@ def test_big_fall_from_unclear_reads_is_not_taken():
 
 def test_higher_reading_that_holds_replaces_a_misread():
     f = tower(1482)
-    f.hp, f.frac = 111, 111 / 3052                    # as the old filter left it
+    f.hp, f.frac = 111, 111 / 3052                    # a misread held value
     for i in range(5):
         assert f.hp == 111
         f.update(bar(17, 43, 4 if i % 2 else 7), num("904", 0.5))   # the bar is clean on every other frame
@@ -88,7 +85,7 @@ def test_one_higher_read_changes_nothing():
 
 
 def test_destroyed_latch_is_undone_by_a_numeral_that_holds():
-    f = tower(313)                                    # the old filter's state before its latch
+    f = tower(313)
     for _ in range(16):
         f.update(bar(13, 0), num(""))
     assert f.destroyed and f.hp == 0

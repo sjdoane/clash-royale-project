@@ -1,8 +1,6 @@
-"""The command line play_live.py builds, on the driver path and on the --stock path.
+"""Tests for the command lines play_live.py builds on the driver path and the --stock path.
 
-    .venv/bin/python -m pytest -q live_ppo/eval/test_play_live.py
-
-Nothing is launched: build_cmd is pure.
+build_cmd is pure; nothing is launched.
 """
 import shlex
 import sys
@@ -25,7 +23,7 @@ def cmd(*argv):
 
 
 def split(c):
-    """(driver flags, loop args) of a driver-path command."""
+    """Split a driver-path command into (driver flags, loop args)."""
     assert c[:3] == [sys.executable, "-u", str(P.DRIVER)]
     k = c.index("--")
     return c[3:k], c[k + 1:]
@@ -89,10 +87,10 @@ def test_record_and_detector_flags():
     assert "--record" not in drv
     drv, _ = split(cmd("--record-every", "2")[1])
     assert drv[drv.index("--record") + 1:][:2] == ["--record-every", "2"]
-    drv, _ = split(cmd("--det-weights", str(P.DET_B), "--temp", "1")[1])
-    assert drv[drv.index("--det-weights") + 1] == str(P.DET_B)
+    drv, _ = split(cmd("--det-weights", str(P.DET_R6), "--temp", "1")[1])
+    assert drv[drv.index("--det-weights") + 1] == str(P.DET_R6)
     assert drv[drv.index("--temp") + 1] == "1.0"
-    _, stock = cmd("--stock", "--det-weights", str(P.DET_B))
+    _, stock = cmd("--stock", "--det-weights", str(P.DET_R6))
     assert "--det-weights" not in stock and "--record" not in stock
 
 

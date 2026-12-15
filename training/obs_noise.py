@@ -1,38 +1,23 @@
-"""Simulator-side perception noise for the ACTOR's observation (TRAINING_PLAN.md s.2).
+"""Perception noise for the actor's observation in the simulator.
 
-The simulator hands the policy a perfect board. Live, the board is rebuilt by a
-detector and a tracker, which miss units, hold dead ones, flip sides, misread
-cards and misplace boxes. This module makes the simulator's unit planes carry
-the same kinds of error, correlated in time per unit, so the LSTM meets them in
-training.
+Live, the board is rebuilt by a detector and a tracker that miss units, hold dead
+ones, flip sides, misread cards and misplace boxes. This module puts the same
+errors, correlated in time per unit, into the simulator's unit planes:
 
-How (training/OBS_NOISE_REPORT.md has the reasoning and the measurements):
+  1. decode   the spatial planes into unit records (the binding exposes no entity
+              list), each with the card whose perception_encoder table row matches;
+  2. track    records across steps by nearest neighbour per side and type;
+  3. perturb  per unit, in perception-frame time: misses (two-state chain), wrong
+              side, wrong card, position error, ghosts and spurious boxes, and an
+              optional first-seen delay for new units;
+  4. render   the touched cells with perception_encoder.encode's write rules (HP
+              assigns, count accumulates, attributes take the max). Untouched cells
+              keep the simulator's values exactly.
 
-  1. decode   the clean observation's spatial planes into a unit list (the
-              engine binding exposes no entity list): one record per count slot
-              of a cell, carrying the cell's own channel values, plus the card
-              whose perception_encoder table row matches them;
-  2. track    the records across steps (nearest neighbour per side and type), so
-              every unit has an identity, an age and a death;
-  3. perturb  per unit, in perception-frame time: missed (two-state chain, rate
-              by condition), wrong side, wrong card (for life or for a sampled
-              spell), position (per-unit bias + per-frame jitter), ghosts (a dead
-              unit held 1-2 frames, spurious boxes for 1-3 frames), and, when
-              first_seen_delay_frames is set, a new unit hidden for its first frames;
-  4. render   every cell a perturbed unit left or entered, with exactly the
-              write rules of perception_encoder.encode (HP assigns, count
-              accumulates, attributes take the max). Cells nothing touched keep
-              the simulator's values bit for bit.
-
-`scale` multiplies every error rate and the position sigmas: 0 is the clean
-observation (the same array object is returned), 1 the measured live errors.
-`hp_as_live` is a representation switch, not a rate: every resolved unit is
-written as the live driver writes a detector unit (full HP of the card, the
-card table's attributes), because troop HP is not read live.
-
-Only spatial unit cells are touched. Tower cells, the river and every scalar
-(elixir, hand, clock, tower HP, cycle, level and opponent-state sections) pass
-through unchanged.
+`scale` multiplies every rate and position sigma: 0 returns the same array object,
+1 is the measured live error. `hp_as_live` writes every resolved unit as the live
+driver does (full card HP, table attributes), since troop HP is not read live.
+Tower cells, the river and all scalars pass through unchanged.
 
     noise = ObsNoise(load_config("training/obs_noise_default.json"), seed=7)
     obs = noise.reset(clean_obs)                 # start of an episode
@@ -71,14 +56,10 @@ CONDITIONS = (ISOLATED, DEPLOY, OVERLAP, SPELL)
 CARD_KINDS = ("form", "lookalike", "other")
 
 
-# ---------------------------------------------------------------------------
-# Config
-# ---------------------------------------------------------------------------
 @dataclass
 class ObsNoiseConfig:
-    """Every rate is a snapshot probability at scale 1 (what a random perception
-    frame shows), measured on 966 hand-labelled units at 4 fps unless marked
-    ASSUMED. Times are in perception frames, converted with `perception_hz`."""
+    """Rates are snapshot probabilities at scale 1, measured on hand-labelled units
+    unless marked assumed. Times are in perception frames (`perception_hz`)."""
 
     scale: float = 1.0                # 0 = clean, 1 = measured
     scale_range: list | None = None   # [lo, hi]: redrawn uniformly at every reset, replaces `scale`
@@ -86,47 +67,46 @@ class ObsNoiseConfig:
     hp_as_live: bool = False          # write units as the live driver does: full HP, table attributes
     publish_clean: bool = False       # env wrapper: also put the clean observation in info["obs_clean"]
 
-    # -- missing units: stationary probability by condition (the highest that applies) --
-    miss_isolated: float = 0.03       # established, nothing near ("a few %")
-    miss_deploy: float = 0.15         # within deploy_seconds of first appearing (13-17%)
+    # Missing units: stationary probability by condition (the highest that applies).
+    miss_isolated: float = 0.03       # established, nothing near
+    miss_deploy: float = 0.15         # within deploy_seconds of first appearing
     miss_overlap: float = 0.16        # another unit within overlap_radius tiles
     miss_spell: float = 0.13          # inside a spell effect
-    miss_mean_frames: float = 3.0     # ASSUMED mean length of one miss, frames
+    miss_mean_frames: float = 3.0     # assumed mean length of one miss, frames
     deploy_seconds: float = 1.0
     overlap_radius: float = 1.0       # between cell centres: the same cell or a 4-neighbour
-    spell_seconds: float = 1.0        # ASSUMED how long a spell effect hides units
+    spell_seconds: float = 1.0        # assumed time a spell effect hides units
     # A unit that appears after the episode start is not reported for this many perception
-    # frames (one entry drawn uniformly per unit, x scale): the tracker needs evidence
-    # before it believes a new box. [] = off, no draw: the model behaves as it did before
-    # the field existed. Measured by live_ppo/eval/match_audit.py (flicker / noise-config).
+    # frames (one entry drawn per unit, x scale): the tracker needs evidence before it
+    # believes a new box. [] = off, with no RNG draw.
     first_seen_delay_frames: list = field(default_factory=list)
 
-    # -- ghosts --
+    # Ghosts.
     ghost_death_prob: float = 1.0     # a reported unit that dies stays for ghost_hold_frames
     ghost_hold_frames: list = field(default_factory=lambda: [1, 2])
-    spurious_per_unit: float = 0.02   # stationary spurious boxes per real unit (the "minority")
+    spurious_per_unit: float = 0.02   # stationary spurious boxes per real unit
     spurious_frames: list = field(default_factory=lambda: [1, 2, 3])
-    spurious_near_unit: float = 0.7   # ASSUMED share that sit next to a real unit and copy it
+    spurious_near_unit: float = 0.7   # assumed share that sit next to a real unit and copy it
     spurious_near_radius: int = 1     # tiles
 
-    # -- wrong side --
-    wrong_side: float = 0.03      # with unit_tracker.py: side right 0.969 on the held-out videos (0.947 per frame)
-    wrong_side_lifelong: float = 0.8  # ASSUMED share fixed for the unit's life; the rest come and go
+    # Wrong side.
+    wrong_side: float = 0.03
+    wrong_side_lifelong: float = 0.8  # assumed share fixed for the unit's life; the rest come and go
 
-    # -- wrong card: probability of each kind, for a unit whose card HAS that kind --
-    wrong_card_form: float = 0.0375       # evo / hero / plain form of the same card (about half)
-    wrong_card_lookalike: float = 0.03    # a lookalike pair (most of the rest)
+    # Wrong card: probability of each kind, for a unit whose card has that kind.
+    wrong_card_form: float = 0.0375       # evo / hero / plain form of the same card
+    wrong_card_lookalike: float = 0.03    # a lookalike pair
     wrong_card_other: float = 0.0075      # a similar-sized unit of the same domain
-    wrong_card_lifelong: float = 0.8      # ASSUMED, as wrong_side_lifelong
-    flip_mean_frames: float = 4.0         # ASSUMED mean length of a transient side / card error
+    wrong_card_lifelong: float = 0.8      # assumed, as wrong_side_lifelong
+    flip_mean_frames: float = 4.0         # assumed mean length of a transient side / card error
     lookalike_pairs: list = field(default_factory=lambda: [
         ["Barbarians", "Elite Barbarians"],
         ["Minions", "Mega Minion"],
         ["Goblins", "Spear Goblins"],
-    ])                                    # card NAMES, resolved through the engine's registry
+    ])                                    # card names, resolved through the engine's registry
     other_neighbours: int = 6             # "other": one of the k nearest in max HP, same domain
 
-    # -- position (tiles, per axis). Fitted to median 0.30 / p95 0.80 / ~62% in the true tile --
+    # Position error, tiles per axis (fitted to median 0.30, p95 0.80).
     pos_bias_sigma: float = 0.15      # per unit, for life (ground-point offset of that box)
     pos_jitter_sigma: float = 0.17    # per frame
     pos_tail_prob: float = 0.20       # per frame: a loose box
@@ -139,8 +119,7 @@ class ObsNoiseConfig:
 
 
 def load_config(spec=True) -> ObsNoiseConfig:
-    """True / "default" -> obs_noise_default.json; a path -> that JSON file; a
-    dict -> the default file overridden by it; a config -> itself."""
+    """Config from True / "default" (obs_noise_default.json), a JSON path, or a dict of overrides."""
     if isinstance(spec, ObsNoiseConfig):
         return spec
     over = {}
@@ -166,7 +145,9 @@ def load_config(spec=True) -> ObsNoiseConfig:
 
 def cli_spec(obs_noise, scale="", hp_live=False):
     """The env_config["obs_noise"] value for the trainers' flags, or None (off).
-    `scale` is "" (the file's), "0.5" or "0.2:1.0" (redrawn per episode)."""
+
+    `scale` is "" (the file's), "0.5" or "0.2:1.0" (redrawn per episode).
+    """
     if not obs_noise:
         return None
     spec = {} if obs_noise in ("default", "1", "true", "on") else {"path": obs_noise}
@@ -181,17 +162,16 @@ def cli_spec(obs_noise, scale="", hp_live=False):
     return spec
 
 
-# ---------------------------------------------------------------------------
-# Card facts, all from the engine: the encoder's table, forms, lookalikes
-# ---------------------------------------------------------------------------
 def _norm(name):
     return "".join(ch for ch in name.lower() if ch.isalnum())
 
 
 class CardBook:
-    """What the noise needs to know about cards. Nothing here is typed in by id:
-    rows come from perception_encoder.card_table(), forms from the registry
-    (an Evolution's base id, a Hero's name), lookalikes from card names."""
+    """Card facts the noise needs, all from the engine.
+
+    Rows come from perception_encoder.card_table(), forms from the registry (an
+    Evolution's base id, a Hero's name), lookalikes from card names.
+    """
 
     def __init__(self, lookalike_pairs, other_neighbours=6, match_tol=1e-6):
         self.rows = dict(PE.card_table())
@@ -252,13 +232,11 @@ class CardBook:
         self._cache = {}
         self._vec32 = {}
 
-    # -- lookups ------------------------------------------------------------
     def plain_of(self, cid):
         return self.plain.get(cid, cid)
 
     def row(self, cid):
-        """The encoder's attribute row for a card, a form falling back to its
-        plain card when the table (built by injection) does not list the form."""
+        """The encoder's attribute row for a card; a form missing from the table uses its plain card."""
         r = self.rows.get(cid)
         return r if r is not None else self.rows.get(self.plain_of(cid))
 
@@ -285,12 +263,12 @@ class CardBook:
         return self.others.get(r.card_id, []) if r is not None else []
 
     def resolve_cell(self, types, vec, prefer=frozenset()):
-        """[(card id, quality)] for the records of one cell and side. `types` is
-        the unit type of each record, `vec` the cell's attribute vector (the
-        maximum over its units). quality 2: table rows explain the cell exactly
-        (one card, or one card per type / two cards whose maximum is `vec`);
-        1: one card at a level above 11 (same attributes, higher DPS);
-        0: nothing in the table explains it (card -1), e.g. a Hero's turret."""
+        """[(card id, quality)] for the records of one cell and side.
+
+        `types` is each record's unit type, `vec` the cell's attribute vector (max over
+        its units). Quality 2: table rows explain the cell exactly; 1: one card at a
+        level above 11 (higher DPS); 0: nothing explains it (card -1), e.g. a Hero's turret.
+        """
         key = (types, vec.tobytes(), prefer)
         hit = self._cache.get(key)
         if hit is None:
@@ -362,10 +340,11 @@ _TOWER_MASK = None
 
 
 def tower_mask():
-    """(H, W) bool: the six tower footprints. Units standing on them are left
-    exactly as the simulator wrote them and noise never moves a unit onto one,
-    because a tower cell's attribute channels hold max(tower, unit) and the two
-    cannot be separated."""
+    """(H, W) bool of the six tower footprints.
+
+    Units on them are left as the simulator wrote them and noise never moves a unit
+    onto one: a tower cell's attributes hold max(tower, unit), which cannot be separated.
+    """
     global _TOWER_MASK
     if _TOWER_MASK is None:
         m = np.zeros(PLANE, bool)
@@ -379,8 +358,10 @@ _BASE_COUNT = None
 
 
 def _base_count():
-    """(2, H, W): the count planes of an empty board (towers only), +inf off
-    the tower cells so `count > base` is true only for a unit ON a tower cell."""
+    """(2, H, W) count planes of an empty board, +inf off tower cells.
+
+    So `count > base` is true only for a unit on a tower cell.
+    """
     global _BASE_COUNT
     if _BASE_COUNT is None:
         base = np.asarray(PE.base_spatial(), np.float32).reshape(NCH, H, W)
@@ -388,13 +369,12 @@ def _base_count():
     return _BASE_COUNT
 
 
-# ---------------------------------------------------------------------------
-# Records and rendering (perception_encoder.encode's write rules)
-# ---------------------------------------------------------------------------
 class Rec:
-    """One unit as the observation shows it: a cell, a side, the channel values
-    it contributes. `card` / `hp_fraction` say which UnitObservation would make
-    perception_encoder.encode write the same thing (card -1: none would)."""
+    """One unit as the observation shows it: a cell, a side and its channel values.
+
+    `card` / `hp_fraction` give the UnitObservation that perception_encoder.encode
+    would write the same way (card -1: none would).
+    """
     __slots__ = ("x", "y", "side", "type", "hp", "vec", "card", "hp_fraction", "kind", "tid",
                  "true_side", "true_card")
 
@@ -422,12 +402,12 @@ def write_record(sp, r):
 
 
 def decode_units(obs, book: CardBook, prefer=frozenset()):
-    """The clean observation's unit cells as records (tower cells skipped).
+    """The clean observation's unit cells as [(Rec, quality)], tower cells skipped.
 
-    A cell holds, per side: a count, one HP value per unit type present and the
-    maximum of each attribute. One record per count slot; each takes the cell's
-    attribute vector, so writing a cell's records back reproduces the cell.
-    Returns [(Rec, quality)], quality as in CardBook.resolve."""
+    A cell holds per side a count, one HP per unit type present and the max of each
+    attribute. There is one record per count slot, so writing a cell's records back
+    reproduces the cell. Quality is as in CardBook.resolve_cell.
+    """
     sp = obs[:SPATIAL].reshape(NCH, H, W)
     mask = tower_mask()
     out = []
@@ -447,7 +427,7 @@ def decode_units(obs, book: CardBook, prefer=frozenset()):
                 hp = hp4[t]
                 row = book.row(card) if quality else None
                 frac = float(hp) / book.full_hp(row) if row is not None else 1.0
-                # A card that explains the cell exactly contributes its OWN row
+                # A card that explains the cell exactly contributes its own row
                 # (in a shared cell the cell's vector is the maximum of both).
                 own = book.vec32(row) if quality == 2 else vec
                 out.append((Rec(x, y, side, t, hp, own, card if quality == 2 else -1, frac,
@@ -461,13 +441,16 @@ class _Track:
                  "last", "hp_drop", "hidden")
 
 
-# ---------------------------------------------------------------------------
-# The model
-# ---------------------------------------------------------------------------
 class ObsNoise:
-    """Seeded, stateful perception noise for ONE env. reset() at every episode
-    start, apply() at every decision step. All randomness comes from one
-    numpy Generator, so a seed fixes the whole episode's errors."""
+    """Seeded, stateful perception noise for one env.
+
+    Call reset() at every episode start and apply() at every decision step. All
+    randomness comes from one Generator, so a seed fixes the episode's errors.
+
+        noise = ObsNoise(load_config("training/obs_noise_default.json"), seed=7)
+        obs = noise.reset(clean_obs)
+        obs = noise.apply(clean_obs, dt_ticks=10)
+    """
 
     def __init__(self, cfg: ObsNoiseConfig | None = None, seed=None, match_tol=1e-6, debug=False):
         self.cfg = cfg if cfg is not None else load_config(True)
@@ -481,7 +464,6 @@ class ObsNoise:
         self.reset_stats()
         self._clear()
 
-    # -- bookkeeping ----------------------------------------------------------
     def seed(self, seed):
         self.rng = np.random.default_rng(seed)
 
@@ -507,12 +489,10 @@ class ObsNoise:
         return self.scale > 0.0 or self.cfg.hp_as_live
 
     def set_prefer(self, card_ids):
-        """Cards known to be in play (both decks): breaks ties between cards
-        whose table rows are identical (Musketeer / Hero Musketeer)."""
+        """Cards known to be in play; breaks ties between identical table rows (Musketeer / Hero Musketeer)."""
         self.prefer = frozenset(int(self.book.row(c).card_id) if self.book.row(c) is not None
                                 else int(c) for c in card_ids)
 
-    # -- episode --------------------------------------------------------------
     def reset(self, obs, seed=None, scale=None, prefer=None):
         """Start an episode on its first clean observation; returns the actor's."""
         if seed is not None:
@@ -530,17 +510,17 @@ class ObsNoise:
         return self.apply(obs, 0.0)
 
     def note_spell(self, x, y, radius, seconds=None):
-        """A spell effect centred on tile (x, y): units inside it are missed at
-        the spell rate until it fades."""
+        """A spell effect at tile (x, y); units inside are missed at the spell rate until it fades."""
         secs = self.cfg.spell_seconds if seconds is None else seconds
         self.spells.append((float(x), float(y), float(radius), self.tick + secs * TPS))
 
-    # -- one decision step ----------------------------------------------------
     def apply(self, obs, dt_ticks, spells=(), opp_spell_radius=None):
-        """The actor's observation for this clean one, `dt_ticks` simulator ticks
-        after the previous call. `spells`: (x, y, radius) effects that began in
-        the interval. `opp_spell_radius`: the opponent cast a spell of that
-        radius somewhere; it is centred on our units that lost HP or died."""
+        """The actor's observation for this clean one, `dt_ticks` after the previous call.
+
+        `spells`: (x, y, radius) effects that began in the interval. `opp_spell_radius`:
+        the opponent cast a spell of that radius; it is centred on our units that lost
+        HP or died.
+        """
         if not self.active:
             return obs
         cfg, rng, book = self.cfg, self.rng, self.book
@@ -554,7 +534,7 @@ class ObsNoise:
         st = self.stats
         st["steps"] += 1
 
-        # 1-2. decode and associate ------------------------------------------
+        # 1-2. decode and associate
         dets = decode_units(obs, book, self.prefer)
         st["on_tower_cells"] += int(np.count_nonzero(      # units the noise leaves alone
             obs[:SPATIAL].reshape(NCH, H, W)[CH_COUNT:CH_COUNT + 2] > _base_count() + 1e-6))
@@ -569,7 +549,7 @@ class ObsNoise:
                 self.note_spell(cx, cy, opp_spell_radius)
         self.spells = [sp_ for sp_ in self.spells if sp_[3] > now - 1e-9]
 
-        # 3a. deaths leave ghosts ---------------------------------------------
+        # 3a. deaths leave ghosts
         self.ghosts = [g for g in self.ghosts if g[1] > now + 1e-9]
         p_ghost = min(1.0, cfg.ghost_death_prob * s)
         for t in died:
@@ -581,7 +561,7 @@ class ObsNoise:
             if left > 0.0:
                 self.ghosts.append((t.last.moved(t.last.x, t.last.y, "ghost_death"), now + left))
 
-        # 3b. the living units -------------------------------------------------
+        # 3b. the living units
         tracks = self.tracks
         cond = self._conditions(tracks, now)
         clean_cells, records, perturbed = [], [], []
@@ -630,14 +610,14 @@ class ObsNoise:
                 if err is not None:
                     st[f"wrong_card_{err[1]}"] += 1
 
-        # 3c. spurious boxes ---------------------------------------------------
+        # 3c. spurious boxes
         self._spurious(records, frames, now, s, mask)
         ghost_recs = [g[0] for g in self.ghosts]
         for g in ghost_recs:
             st["ghost_death" if g.kind == "ghost_death" else "ghost_spurious"] += 1
         st["reported"] += len(records) + len(ghost_recs)
 
-        # 4. render -------------------------------------------------------------
+        # 4. render
         dirty = {(g.x, g.y) for g in ghost_recs}
         for t in perturbed:
             dirty.add((t.x, t.y))
@@ -658,10 +638,8 @@ class ObsNoise:
                 write_record(sp, r)
         return out
 
-    # -- pieces -------------------------------------------------------------------
     def _chain(self, state, p, mean_frames, frames, new):
-        """Advance a two-state (off/on) Markov chain by `frames` perception
-        frames: stationary P(on) = p, mean on-spell `mean_frames`."""
+        """Advance a two-state Markov chain by `frames`: stationary P(on) = p, mean on-run `mean_frames`."""
         if p <= 0.0:
             return False
         if new:
@@ -689,8 +667,7 @@ class ObsNoise:
         return sum(k[1] for k in self._card_kinds(t))
 
     def _draw_card_error(self, t, mult, force=False):
-        """(card id, kind) or None. Each kind the card has is drawn with its own
-        probability (x mult); `force` picks one in proportion."""
+        """(card id, kind) or None; each kind is drawn with its rate x mult, `force` picks one pro rata."""
         kinds = self._card_kinds(t)
         if not kinds:
             return None
@@ -704,7 +681,7 @@ class ObsNoise:
         return None
 
     def _report(self, t, s, mask):
-        """The record a seen unit contributes: where, which side, as which card."""
+        """The record a seen unit contributes."""
         cfg, rng, book = self.cfg, self.rng, self.book
         x, y = t.x, t.y
         if s > 0.0:
@@ -788,8 +765,10 @@ class ObsNoise:
             self.ghosts.append((g, now + left))
 
     def _associate(self, dets, dt):
-        """Greedy nearest-neighbour association of this step's records with the
-        tracks, per side and unit type. Returns (matched tracks, tracks that died)."""
+        """Greedy nearest-neighbour association of records with tracks, per side and type.
+
+        Returns (matched track indices, tracks that died).
+        """
         rng, cfg, now = self.rng, self.cfg, self.tick
         old = self.tracks
         pairs = []
@@ -835,7 +814,7 @@ class ObsNoise:
             t.hidden = 0.0
             if cfg.first_seen_delay_frames and now > 0.0 and self.scale > 0.0:
                 d = float(cfg.first_seen_delay_frames[int(rng.integers(len(cfg.first_seen_delay_frames)))])
-                # the unit appeared somewhere inside the step that just ended (as a death ghost)
+                # the unit appeared somewhere inside the step that just ended
                 left = d * self.scale / cfg.perception_hz * TPS - rng.random() * max(dt, 1e-9)
                 if left > 0.0:
                     t.hidden = now + left
@@ -846,12 +825,12 @@ class ObsNoise:
         self.tracks = new_tracks
         return used_t, died
 
-    # -- what the last observation shows, as the live contract ----------------------
     def units(self):
-        """The last noised observation's units as contracts.UnitObservation, in
-        write order: perception_encoder.encode of this list writes the same
-        unit cells (records no card explains have card_sim_id -1, which encode
-        skips)."""
+        """The last noised observation's units as contracts.UnitObservation, in write order.
+
+        perception_encoder.encode of this list writes the same unit cells; records no
+        card explains have card_sim_id -1, which encode skips.
+        """
         from perception.contracts import UnitObservation
         return tuple(UnitObservation(
             card_sim_id=int(r.card), unit_name=self.book.names.get(int(r.card), "?"),
@@ -861,11 +840,12 @@ class ObsNoise:
 
 
 def noise_trajectory(obs_rows, dt_ticks=10, cfg=None, seed=None, match_tol=1e-6, tail=None):
-    """Noise one stored episode (rows in time order, one per decision), e.g. a
-    BC match. float16 datasets need match_tol ~2e-3 so table rows still match.
-    cfg=False leaves the unit planes alone. `tail` (True / dict / JSON path /
-    TailNoiseConfig): rows that carry the observation v2 tail get its opponent
-    part noised too (noise_tail_rows)."""
+    """Noise one stored episode (rows in time order, one per decision).
+
+    float16 datasets need match_tol ~2e-3 so table rows still match. cfg=False leaves
+    the unit planes alone. `tail` also noises the opponent part of an observation v2
+    tail (noise_tail_rows).
+    """
     rows = np.asarray(obs_rows, np.float32)
     out = np.empty_like(rows)
     if cfg is False:
@@ -881,95 +861,80 @@ def noise_trajectory(obs_rows, dt_ticks=10, cfg=None, seed=None, match_tol=1e-6,
     return out
 
 
-# ---------------------------------------------------------------------------
-# Observation v2 tail (training/obs_v2.py): the opponent's plays as the live
-# reader reports them
-# ---------------------------------------------------------------------------
 @dataclass
 class TailNoiseConfig:
-    """What the live reader (live_ppo/obs_tail.py over opp_plays.OppModel) does to
-    the opponent part of the tail. Every number is from ONE live match
-    (runs/live/20261120-185026, 30 troop plays and 6 Goblin Barrels labelled by
-    eye, scored by live_ppo/eval/tail_replay.py) unless marked ASSUMED; no
-    building and no spell other than Goblin Barrel was played in it. The
-    held-out and test videos were not used.
+    """Live reader errors on the opponent part of the observation v2 tail.
 
-    Representation (not scaled; they are how the live tail is built):"""
+    Models live_ppo/obs_tail.py over opp_plays.OppModel. Numbers come from one labelled
+    live match (troop plays and Goblin Barrels) unless marked assumed. The first fields
+    describe how the live tail is built and are not scaled.
+    """
 
     names: str = "spells"             # which opponent names the live tail passes ("all" | "spells" | "none");
                                       # must be the driver's --obs-v2-names
-    hide_opp_spells: bool = True      # OPP_SPELLS stays empty live (the reader cannot see a target in flight;
-                                      # `flight` below is the exception: a throw with a landing estimate)
+    hide_opp_spells: bool = True      # OPP_SPELLS stays empty live (no target seen in flight),
+                                      # except throws with a landing estimate (`flight`)
     thrown_cards: list = field(default_factory=lambda: [
         "Arrows", "Giant Snowball", "Rocket", "Goblin Barrel", "Fireball"])   # opp_spells.FLYING
     thrown_tile_delay_s: float = 4.0  # obs_tail.FLIGHT_MAX_S: a thrown spell's tile shows this long after the cast
 
-    # -- rates (multiplied by `scale`) --
+    # Rates, multiplied by `scale`.
     scale: float = 1.0
-    miss: float = 0.02                # ASSUMED floor: 0 of 24 troop plays made alone were missed
-    miss_stacked: float = 0.75        # a card dropped on a tile whose stopwatch is still running:
-    stack_radius: float = 1.0         #   5 misses over the 6 such follow-up plays (within 1 tile
-    stack_seconds: float = 2.5        #   and 2.5 s of an earlier play; the reader sees one watch)
-    spell_miss: float = 0.0           # 0 of 6 Goblin Barrels missed (ASSUMED for every other spell)
-    wrong_name: float = 0.24          # names="all": 6 of 25 found troop plays named as another card
-    tile_shift: float = 0.08          # 2 of 25 tiles off (by (1, 1) and (-1, 4)); the rest exact
+    miss: float = 0.02                # assumed floor for a troop play made alone
+    miss_stacked: float = 0.75        # a card dropped within stack_radius tiles and stack_seconds
+    stack_radius: float = 1.0         # of an earlier play, while its deploy stopwatch still runs
+    stack_seconds: float = 2.5        # (the reader sees one watch)
+    spell_miss: float = 0.0
+    wrong_name: float = 0.24          # names="all": troop play named as another card
+    tile_shift: float = 0.08
     tile_shift_dx: int = 1
     tile_shift_dy: int = 4
-    time_shift: float = 0.12          # 3 of 25 play times off by more than 0.3 s (-1.8, +0.45, +0.54)
+    time_shift: float = 0.12          # play time off by more than 0.3 s
     time_shift_s: list = field(default_factory=lambda: [-1.8, 0.55])
-    spurious_per_min: float = 1.05    # 3 plays that never happened in 2.86 min (all given a card name)
-    spurious_rows: list = field(default_factory=lambda: [9, 20])   # board rows they stood on (9, 16, 18)
-    spurious_deck_card: float = 0.67  # names="all": 2 of the 3 carried a card of the opponent's deck
+    spurious_per_min: float = 1.05    # plays that never happened
+    spurious_rows: list = field(default_factory=lambda: [9, 20])   # board rows they stand on
+    spurious_deck_card: float = 0.67  # names="all": share carrying a card of the opponent's deck
 
-    # -- delays, seconds after the play (one draw per play from the measured values; not scaled) --
-    seen_delay_s: list = field(default_factory=lambda: [           # stopwatch first frame -> in the tail
+    # Delays in seconds after the play, one draw per play from the measured values (not scaled).
+    seen_delay_s: list = field(default_factory=lambda: [           # stopwatch first frame to in the tail
         0.09, 0.09, 0.13, 0.17, 0.18, 0.18, 0.18, 0.19, 0.19, 0.2, 0.21, 0.22, 0.25, 0.26, 0.27,
         0.35, 0.35, 0.37, 0.37, 0.37, 0.41, 0.48, 0.97, 1.0, 2.55])
-    name_lag_s: list = field(default_factory=lambda: [             # in the tail -> its card named (names="all")
+    name_lag_s: list = field(default_factory=lambda: [             # in the tail to card named (names="all")
         0.0, 1.01, 1.04, 1.11, 1.14, 1.18, 1.22, 1.25, 1.27, 1.29, 1.31, 1.32, 1.34, 1.36, 1.39,
         1.39, 1.4, 1.41, 1.41, 1.41, 1.44, 1.46, 1.48, 1.5, 4.49])
     spell_seen_delay_s: list = field(default_factory=lambda: [0.09, 0.09, 0.09, 0.09, 0.1, 0.26])
 
-    # -- a thrown spell's target while it is in the air (live_ppo/spell_flight.py; READER2 fills it) --
-    # card name -> {"known_delay_s": [s after the cast the landing estimate is first shown, one draw per throw],
-    #               "err": [[s after the cast, sd x, sd y (tiles), sd impact time (s)], ...],
-    #               "fail": share of throws that never get an estimate}.
-    # A card without an entry (and every card when this is empty, the default) is shown as before:
-    # no tile until thrown_tile_delay_s, never in OPP_SPELLS. Not scaled except "fail".
+    # A thrown spell's target while in the air (live_ppo/spell_flight.py). Card name ->
+    #   {"known_delay_s": [s after the cast the landing estimate first shows, one draw per throw],
+    #    "err": [[s after the cast, sd x, sd y (tiles), sd impact time (s)], ...],
+    #    "fail": share of throws that never get an estimate}.
+    # A card without an entry gets no tile until thrown_tile_delay_s and never appears in
+    # OPP_SPELLS. Not scaled except "fail".
     flight: dict = field(default_factory=dict)
-    # -- 2026-11-27 (patch 0091): Evolution card ids whose EVOLVED cast never gets a landing estimate --
-    # Live (runs/live_1127/barrel/REPORT.md): 0 of 9 evolved Goblin Barrel throws (card 132) got a tile;
-    # the sprite splits into two barrels at mirrored targets and the side cannot be told in time.
-    # obs_v2.Play names both forms by the face (109), so which casts are evolved is read from the
-    # engine's evolution state (ClashRoyaleEnv.get_evolution_state, build/gen2_l and later) at each
-    # view: a cast of the card moves the state, and it was evolved when the cycles before it were 0.
-    # The plain casts of the same card keep their estimate. Empty (the default): no read, no change,
-    # the RNG stream is the same. Non-empty needs the engine game: TailNoise.attach_game(game), or
-    # it is found as `env.game` in the calling frame (obs_v2.EnvTail.tail); it raises otherwise.
+    # Evolution card ids whose evolved cast never gets a landing estimate (an evolved Goblin
+    # Barrel splits into two barrels at mirrored targets). obs_v2.Play names both forms by the
+    # face, so evolved casts are read from the engine's evolution state at each view: a cast
+    # moves the state, and was evolved when the cycles before it were 0. Empty: no read and the
+    # RNG stream is unchanged. Non-empty needs the engine game, from TailNoise.attach_game(game)
+    # or `env.game` in the calling frame (obs_v2.EnvTail.tail).
     evo_no_tile: list = field(default_factory=list)
 
 
-# The reader after 2026-11-22: a thrown Goblin Barrel / Fireball / Giant Snowball gets a landing
-# estimate from its first frames of flight (live_ppo/spell_flight.py) and a second card dropped on a
-# running deploy stopwatch is found by the watch restarting (live_ppo/opp_watch.py). Opt in with
-# load_tail_config("reader2") or {"preset": "reader2", ...}; the defaults above stay the reader of
-# 2026-11-20. Sources, with sample sizes:
-#   troop plays: live match runs/live/20261120-185026 (30 labelled troop plays, 2.86 min), replayed
-#     through the new reader by live_ppo/eval/tail_replay.py. The other live match has no play labels.
-#   flight: live_ppo/eval/eval_spell_flight.py --noise on the throws the flight model was fitted on
-#     (two live runs + ten training videos: 65 Goblin Barrels, 43 Fireballs, 30 Giant Snowballs; times
-#     since the sprite's first sighting, taken as the cast). sd = half the 16-84 percentile range of
-#     (estimate - truth) at that age. Held-out and test videos were not used.
-# ASSUMED marks what no data gave.
+# The "reader2" preset: the reader with spell flight estimates (live_ppo/spell_flight.py) and
+# stacked-play detection by the deploy stopwatch restarting (live_ppo/opp_watch.py). Opt in with
+# load_tail_config("reader2") or {"preset": "reader2", ...}. Troop numbers come from a labelled
+# live match replayed through this reader (live_ppo/eval/tail_replay.py); flight numbers from
+# live_ppo/eval/eval_spell_flight.py --noise, with sd = half the 16-84 percentile range of
+# (estimate - truth) at that age. "assumed" marks values no data gave.
 READER2 = {
-    "miss_stacked": 0.33,             # 2 of the 6 follow-up plays on a running stopwatch still missed (was 5)
-    "wrong_name": 0.25,               # 7 of 28 found troop plays named as another card
-    "tile_shift": 0.02,               # ASSUMED floor: 0 of 28 tiles off by 0.75 or more
-    "time_shift": 0.02,               # ASSUMED floor: 0 of 28 play times off by more than 0.3 s (max 0.18)
-    "time_shift_s": [-0.5, 0.5],      # ASSUMED size of such a shift
-    "spurious_per_min": 1.05,         # 3 plays that never happened in 2.86 min (unchanged)
-    "spurious_deck_card": 0.9,        # 3 of 3 carried a card of the opponent's deck (ASSUMED below 1: n = 3)
-    "seen_delay_s": [                 # 28 found troop plays
+    "miss_stacked": 0.33,
+    "wrong_name": 0.25,
+    "tile_shift": 0.02,               # assumed floor
+    "time_shift": 0.02,               # assumed floor
+    "time_shift_s": [-0.5, 0.5],      # assumed
+    "spurious_per_min": 1.05,
+    "spurious_deck_card": 0.9,        # assumed below 1 (small sample)
+    "seen_delay_s": [
         0.09, 0.09, 0.13, 0.17, 0.17, 0.18, 0.18, 0.18, 0.18, 0.19, 0.19, 0.2, 0.21, 0.22, 0.25, 0.26,
         0.27, 0.28, 0.28, 0.35, 0.35, 0.36, 0.37, 0.37, 0.41, 0.45, 0.47, 0.48],
     "name_lag_s": [
@@ -977,49 +942,45 @@ READER2 = {
         1.36, 1.39, 1.39, 1.4, 1.41, 1.41, 1.41, 1.44, 1.46, 1.47, 1.48, 1.5],
     "flight": {
         "Goblin Barrel": {
-            # 65 of 65 plain throws got an estimate, none on the wrong side. Through the live reader
-            # (8 barrels of the two live runs, from the labelled throw): 0.19 ... 0.44 s.
             "known_delay_s": [0.17] * 2 + [0.25] * 22 + [0.26, 0.27, 0.27, 0.28] + [0.33] * 26
                              + [0.35, 0.36, 0.38] + [0.42] * 5 + [0.44, 0.5, 1.08],
             "err": [[0.3, 0.70, 0.85, 0.12], [0.4, 0.48, 0.71, 0.11], [0.5, 0.49, 0.69, 0.10],
                     [0.6, 0.45, 0.64, 0.10], [0.8, 0.34, 0.57, 0.09], [1.0, 0.20, 0.54, 0.09],
                     [1.5, 0.18, 0.53, 0.09], [2.0, 0.09, 0.51, 0.08]],
-            # an EVOLVED barrel (two barrels, mirrored targets) gets no estimate: 5 of the 76 opponent
-            # Goblin Barrels of the same data (2 of 10 live). obs_v2.Play does not say which form was
-            # played, so it is a rate here. Plain throws without an estimate: 0 of 71.
+            # Evolved barrels get no estimate; obs_v2.Play does not say which form was played,
+            # so they are a rate here.
             "fail": 0.07,
         },
         "Fireball": {
             "known_delay_s": [0.17] * 10 + [0.25] * 7 + [0.33] * 8 + [0.42] * 4 + [0.5] + [0.58] * 4
-                             + [0.67] * 3 + [0.75] * 3 + [0.92, 1.0, 1.17],        # 43 of 43
+                             + [0.67] * 3 + [0.75] * 3 + [0.92, 1.0, 1.17],
             "err": [[0.3, 0.49, 1.73, 0.19], [0.4, 0.35, 1.22, 0.12], [0.5, 0.28, 0.88, 0.09],
                     [0.6, 0.25, 0.91, 0.08], [0.8, 0.23, 0.99, 0.07], [1.0, 0.22, 0.82, 0.07],
                     [1.5, 0.22, 0.50, 0.05]],
-            "fail": 0.02,             # ASSUMED floor: 0 of 54 tracked throws without an estimate
+            "fail": 0.02,             # assumed floor
         },
         "Giant Snowball": {
-            "known_delay_s": [0.17] * 14 + [0.25] * 8 + [0.33] * 5 + [0.42, 0.75, 0.92],   # 30 of 30
-            # x, y: against the landing point of the whole-flight fit (a snowball leaves no mark on the
-            # ground), so these are a lower bound; impact time: ASSUMED the Fireball's
+            "known_delay_s": [0.17] * 14 + [0.25] * 8 + [0.33] * 5 + [0.42, 0.75, 0.92],
+            # x, y are against the whole-flight fit's landing point (a snowball leaves no mark),
+            # so a lower bound; impact time assumed equal to the Fireball's
             "err": [[0.3, 0.81, 2.82, 0.19], [0.4, 0.59, 2.21, 0.12], [0.5, 0.26, 1.66, 0.09],
                     [0.6, 0.30, 1.68, 0.08], [0.8, 0.27, 2.04, 0.07], [1.0, 0.18, 2.00, 0.07]],
-            "fail": 0.02,             # ASSUMED floor: 0 of 32
+            "fail": 0.02,             # assumed floor
         },
-        # Rocket (lost by the detector mid-flight), Arrows (2 throws): no entry, shown as before.
+        # Rocket and Arrows have no entry.
     },
-    # 2026-11-27: OFF. [132] makes every evolved Goblin Barrel cast estimate-free, as live (0 of 9);
-    # with it on, flight["Goblin Barrel"]["fail"] 0.07 (the evo throws as a rate) double counts them:
-    # live plain throws without an estimate are 0 of 71.
+    # Off: flight["Goblin Barrel"]["fail"] already counts evolved casts as a rate, so [132]
+    # here would count them twice.
     "evo_no_tile": [],
 }
 TAIL_PRESETS = {"reader2": READER2}
 
 
 def load_tail_config(spec=True) -> TailNoiseConfig:
-    """True / "default" -> the measured defaults (the reader of 2026-11-20); the
-    name of a preset ("reader2": TAIL_PRESETS) -> that reader; a JSON path ->
-    that file over the defaults; a dict -> overrides ("preset": a preset first,
-    "path": a JSON file next); a config -> itself."""
+    """TailNoiseConfig from True / "default", a preset name, a JSON path or a dict.
+
+    A dict may name a "preset" (applied first) and a "path" (a JSON file applied next).
+    """
     if isinstance(spec, TailNoiseConfig):
         return spec
     data, over = {}, {}
@@ -1056,18 +1017,17 @@ def load_tail_config(spec=True) -> TailNoiseConfig:
 
 
 def _flight_sd(err, age):
-    """(sd x, sd y, sd impact time) of a landing estimate `age` s after the cast:
-    linear between the table's rows, held before the first and after the last."""
+    """(sd x, sd y, sd impact time) `age` s after the cast, interpolated in the table."""
     a = np.asarray(err, float)
     return tuple(float(np.interp(age, a[:, 0], a[:, k])) for k in (1, 2, 3))
 
 
 class TailNoise:
-    """Seeded, stateful reader noise on the opponent's plays for ONE env (or one
-    stored episode). reset() at every episode start; view(true opponent plays,
-    now) at every observation gives the plays the seat's reader reports. What
-    happens to a play is drawn once, when the play is first met, and holds for
-    the episode: a missed play stays missed, a wrong name stays wrong."""
+    """Seeded, stateful reader noise on the opponent's plays for one env or stored episode.
+
+    reset() at every episode start; view(true plays, now) gives what the reader reports.
+    A play's fate is drawn once, when first met, and holds for the episode.
+    """
 
     def __init__(self, cfg: TailNoiseConfig | None = None, seed=None, bk=None):
         from training import obs_v2 as V  # noqa: PLC0415
@@ -1120,14 +1080,13 @@ class TailNoise:
             self.stats["missed_spells"] += f["miss"]
             f["seen"] = float(rng.choice(cfg.spell_seen_delay_s)) if cfg.spell_seen_delay_s else 0.0
             fl = self.flight.get(p.card)
-            if fl is not None:          # (no draw without an entry: the default stream is unchanged)
+            if fl is not None:          # no draw without an entry, so the default stream is unchanged
                 self.stats["flights"] += 1
                 known = float(rng.choice(fl["known_delay_s"]))
                 z, u = rng.standard_normal(3), rng.random(2)
-                # no estimate: the reader failed, or the spell lands before its side is known (a
-                # short throw: the sprite is gone, there is nothing more to fit), or the engine
-                # gave no impact time (gen 1)
-                # (evo_no_tile last, after every draw, so the stream is the same with it on)
+                # No estimate: the reader failed, the spell lands before its side is known, or
+                # the engine gave no impact time. evo_no_tile is tested after every draw so
+                # the stream is the same with it on.
                 if rng.random() < float(fl["fail"]) * s or p.impact_t is None or p.x is None \
                         or known > p.impact_t - p.t + 1e-6 or self._evo_now:
                     self.stats["no_target"] += 1
@@ -1198,12 +1157,14 @@ class TailNoise:
                            "or call view() from a frame holding `env` (obs_v2.EnvTail.tail)")
 
     def _evo_casts(self, team):
-        """evo_no_tile: {face: evolved} for the evolution casts made since the previous view
-        (None = no previous view: unknown). A cast moves the card's (cycles, uses)."""
+        """{face: evolved} for evolution casts since the previous view (None: unknown).
+
+        A cast moves the card's (cycles, uses).
+        """
         game = self._find_game()
         if not hasattr(game, "get_evolution_state"):
             raise RuntimeError("tail-noise evo_no_tile needs ClashRoyaleEnv.get_evolution_state "
-                               "(engine build/gen2_l or later)")
+                               "(current engine build)")
         cur = {int(k): tuple(v) for k, v in game.get_evolution_state(1 - team).items()}
         prev, self._evo_prev = self._evo_prev, cur
         out = {}
@@ -1217,8 +1178,10 @@ class TailNoise:
         return out
 
     def view(self, plays, now, team=0):
-        """The opponent plays seat `team` is shown at match second `now`, as new
-        obs_v2.Play objects (board frame). `plays`: the true ones (obs_v2.Play)."""
+        """The opponent plays seat `team` is shown at match second `now`, as new obs_v2.Play objects.
+
+        `plays` are the true ones.
+        """
         cfg, V, s = self.cfg, self.V, float(self.cfg.scale)
         plays = sorted(plays, key=lambda p: p.t)
         evo = self._evo_casts(team) if self.evo_no_tile else None
@@ -1243,18 +1206,17 @@ class TailNoise:
                 if cfg.names == "none":
                     card = None
                 if "known" in f:
-                    # the reader's landing estimate: nothing until the side is known, then the
-                    # true target plus an error that shrinks as the flight goes on (one draw per
-                    # throw, so the estimate converges instead of jumping about); what it said
-                    # when the spell landed is what stays
+                    # The landing estimate: nothing until the side is known, then the true
+                    # target plus an error that shrinks with flight time (one draw per throw,
+                    # so it converges); the estimate at landing is what stays.
                     impact = None
                     if now + 1e-6 < p.t + max(f["known"], f["seen"]):
                         x = y = None
                     else:
                         sx, sy, st = _flight_sd(self.flight[p.card]["err"], min(now, p.impact_t) - p.t)
                         ex, ey = f["z"][0] * sx * s, f["z"][1] * sy * s
-                        # (an error smaller than a tile still moves the tile now and then: the
-                        # play carries only the target's tile, the point in it is drawn)
+                        # The play carries only the target's tile; the point in it is drawn,
+                        # so a sub-tile error still moves the tile sometimes.
                         x = int(min(max(x + math.floor(f["u"][0] + ex), 0), W - 1))
                         y = int(min(max(y + math.floor(f["u"][1] + ey), 0), H - 1))
                         impact = p.impact_t + f["z"][2] * st * s
@@ -1277,19 +1239,17 @@ class TailNoise:
 
 
 def noise_tail_rows(rows, base_size=None, dt_ticks=10, cfg=True, seed=None, times=None):
-    """Reader noise on the stored tails of ONE episode (rows in time order, one
-    per decision; float16 is fine), for a dataset loader: returns a copy whose
-    OPP_PLAYS / OPP_SPELLS and the three opponent scalars are what TailNoise
-    would have shown, everything else bit for bit. base_size: floats before
-    the tail (default: the row width minus TAIL_SIZE; 0 for bare tails).
-    times: match seconds per row (default: i * dt_ticks / 10; only differences
-    matter). Rows without a tail (PRESENT != 1) are returned unchanged.
+    """Reader noise on the stored tails of one episode, for a dataset loader.
 
-    The true plays are rebuilt from the clean rows: a play is in the K slots for
-    as long as it is among the newest K, and is carried on here after it drops
-    out of them, so that when the noise hides a newer play an older one moves
-    up, as in the env. (Plays older than the first row's K slots are unknown to
-    the rows; that is the one difference from a rollout.)"""
+    Returns a copy whose OPP_PLAYS / OPP_SPELLS and three opponent scalars are what
+    TailNoise would show; everything else is unchanged, as are rows without a tail.
+    base_size: floats before the tail (default: row width minus TAIL_SIZE). times:
+    match seconds per row (default i * dt_ticks / 10).
+
+    True plays are rebuilt from the clean rows and kept after they drop out of the K
+    slots, so when noise hides a newer play an older one moves up, as in the env.
+    Plays older than the first row's slots are unknown.
+    """
     from training import obs_v2 as V  # noqa: PLC0415
     rows = np.asarray(rows)
     out = np.array(rows, copy=True)
@@ -1317,13 +1277,13 @@ def noise_tail_rows(rows, base_size=None, dt_ticks=10, cfg=True, seed=None, time
                 if hit is not None and hit.impact_t is None:
                     hit.impact_t = p.impact_t
                 continue
-            old = now - p.t >= cap                      # at the age cap: its true time is not in the row
+            old = now - p.t >= cap                      # at the age cap the true time is not in the row
             hit = next((q for q in reversed(true) if q.card == p.card and q.x == p.x and q.y == p.y
                         and (q.t <= p.t + 0.15 if old else abs(q.t - p.t) <= 0.15)), None)
             if hit is None:
                 p.t = round(p.t * TPS) / TPS
-                # the tracker's own impact time (obs_v2.SimTracker.add), also for a spell that
-                # landed before this row and so is in no OPP_SPELLS slot
+                # The tracker's impact time (obs_v2.SimTracker.add), also for a spell that
+                # landed before this row and so is in no OPP_SPELLS slot.
                 fl = bk.flight_s(p.card, p.x, p.y, p.team)
                 if fl is not None:
                     p.impact_t = p.t + fl

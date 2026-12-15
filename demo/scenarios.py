@@ -29,10 +29,10 @@ OUR = list(X.OUR_DECK)
 SEEDS = [50024, 50000, 50000, 50000]
 FIXED_POLICY_SEEDS = {0: 50024, 1: 50034}
 PRESTART_FRAMES = 15  # 1.5 seconds at the viewer's 10 Hz observation rate
-# The opponent spec that env.reset(seed) drew for each case seed in the original demo, pinned here. The
-# draw for 50024 picked a recorded deck from the IL_Replay store (not shipped); with the deck given here
-# the store is never read and reset() builds the same episode. The demo then replaces the game and the
-# opponent (Scripted below), so these only fix the environment's state exactly as it was.
+# The opponent spec env.reset(seed) draws for each case seed, pinned. The draw for 50024 reads a recorded
+# deck from the IL_Replay store, which is not shipped; with the deck given the store is never read and
+# reset() builds the same episode. The demo then replaces the game and the opponent (Scripted below), so
+# these only fix the environment's state.
 RESET_SPECS = {
     50024: {"build_answer": 1.0, "ckpt": "checkpoints/clone_all3j_ep5.pth", "deck": [132, 187, 133, 61, 28, 75, 20, 33],
             "ghost": None, "kind": "clone", "level": [11, 11], "name": "ep5", "rung": -1, "start_tick": 0,
@@ -45,7 +45,7 @@ RESET_SPECS = {
 
 def capture(scn, out_dir):
     """Replay a scenario's lead-in in the engine: (game, rows, meta). Our side always gets the real deck
-    with its evolution / hero forms. Copy of capture() from the live-exam tools."""
+    with its evolution / hero forms."""
     box = {}
     orig, orig_bd, orig_save, orig_out = S.G.new_game, S.build_deck, X.save_jsonl_gz, X.OUT
 

@@ -1,9 +1,6 @@
-"""live_ppo/ability_tap.py: when the Hero ability may be pressed and how the one tap is sent.
+"""Tests for live_ppo/ability_tap.py: when the Hero ability may be pressed and how its tap is sent.
 
-    .venv/bin/python -m pytest -q live_ppo/eval/test_ability_tap.py
-
-No phone, no window: the engine's real WdaActuator and ElixirLedger with a
-client that records what it is asked to send.
+Uses the engine's real WdaActuator and ElixirLedger with a client that records calls.
 """
 from __future__ import annotations
 
@@ -46,8 +43,7 @@ class Client:
 
 
 class Rig:
-    """What live_ppo/driver.py's _ability_setup wires in tap mode, with the
-    battle / button / plays-in-flight facts as plain attributes."""
+    """The tap-mode wiring of driver._ability_setup, with battle, button and in-flight facts as attributes."""
 
     def __init__(self, monkeypatch, *, dry_run=False, client=None, elixir=6.0):
         self.in_battle, self.ready_now, self.in_flight = True, True, 0
@@ -90,7 +86,6 @@ def rig(monkeypatch):
         r.close()
 
 
-# ---- readiness: the mask on the policy's ability head ---------------------
 def test_readiness_is_the_simulators_test():
     ok = dict(button_ready=True, elixir=3.0, cost=3.0, blocked="")
     assert T.readiness(**ok) == (True, "")
@@ -103,8 +98,7 @@ def test_readiness_is_the_simulators_test():
 
 
 def test_readiness_follows_the_reader_and_the_press_tracker():
-    """End to end without a frame: the filter's two-frame rule, the tracker's
-    open / used state and the owed elixir all close the mask."""
+    """The two-frame rule, an open or used press and owed elixir each close the mask."""
     f, w = AB.ButtonFilter(), AbilityWatch(COST)
     R, C = AB.Reading(AB.READY), AB.Reading(AB.CHARGING)
 
@@ -133,7 +127,6 @@ def test_hold_reasons():
     assert "in flight" in T.hold_reason(card_this_decision=False, plays_in_flight=1)
 
 
-# ---- the last check, on the worker thread ----------------------------------
 def test_last_check_refuses_everything_but_an_open_press_on_a_ready_button_in_a_battle():
     w = AbilityWatch(COST)
     pr = w.issue(1.0, cost=COST)
@@ -150,7 +143,6 @@ def test_last_check_refuses_everything_but_an_open_press_on_a_ready_button_in_a_
     assert "no longer open" in T.last_check(**{**ok, "press": dry})
 
 
-# ---- sending -----------------------------------------------------------------
 def test_one_press_is_exactly_one_tap_on_the_button(rig):
     r = rig()
     pr = r.press()
@@ -195,8 +187,7 @@ def test_nothing_is_sent_when_the_last_check_fails(rig, fact, why):
 
 
 def test_the_button_going_grey_between_the_decision_and_the_tap_stops_the_tap(rig):
-    """The decision saw ready; a card tap is going out; by the time the worker
-    reaches the ability item the reader no longer says ready."""
+    """The button stops reading ready while the worker is busy with a card tap: no ability tap goes out."""
     r = rig(client=Client(delay=0.15))
     r.act.play(0, 9, 10)                            # the worker is busy with this for 0.15 s
     time.sleep(0.03)
@@ -247,8 +238,7 @@ def test_a_tap_that_raises_is_closed_as_not_sent_and_the_worker_lives(rig):
 
 
 def test_the_ability_item_never_reaches_a_stock_worker():
-    """send() refuses an actuator that is dry; and the item is a pair, so even
-    the stock loop's `card, target = item` would not die on it."""
+    """The item is a pair, so the stock loop's `card, target = item` unpacks it without error."""
     assert isinstance((T.ITEM, None), tuple) and len((T.ITEM, None)) == 2
 
 
@@ -272,7 +262,6 @@ def test_an_ability_tap_cannot_fall_between_a_placements_two_clicks(rig):
     assert threading.active_count() >= 1 and pr.tapped
 
 
-# ---- elixir -----------------------------------------------------------------
 def feed(led, readings, t0=0.0, dt=0.1, tag="ability"):
     t = t0
     for e in readings:
@@ -282,8 +271,7 @@ def feed(led, readings, t0=0.0, dt=0.1, tag="ability"):
 
 
 def test_the_ability_drop_is_matched_to_the_press_and_leaves_no_card():
-    """Without the tag a 3-elixir drop is booked as a Cannon and the hand
-    tracker is advanced by a card that was never played."""
+    """A tagged 3-elixir ability drop is not booked as a Cannon play."""
     costs = (1.0, 2.0, 3.0, 4.0)
     plain = ElixirLedger(costs=costs, tolerance=0.5)
     t = 0.0
@@ -338,9 +326,9 @@ def test_card_plays_are_untouched_by_the_wrapper():
 
 
 def test_the_policy_is_shown_the_bar_minus_what_the_press_owes():
-    """The simulator debits the ability on the tick it fires; live the bar lags,
-    so the loop subtracts what is owed (driver: unconfirmed_cost = PLAYS.owed()
-    + ABIL.owed())."""
+    """The policy sees the bar minus what an open press owes, until the bar shows the drop.
+
+    The simulator debits the ability on the tick it fires, while the live bar lags."""
     w = AbilityWatch(COST)
     w.frame(0.0, READY, 5.0)
     w.frame(0.1, READY, 5.0)

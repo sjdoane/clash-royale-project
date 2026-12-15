@@ -1,50 +1,30 @@
-"""The gen-2 training environment: our deck on team 0 against a weighted POOL of
-opponents, one drawn per episode.
+"""Training environment: our deck on team 0 against a weighted pool of opponents.
 
-`PoolEnv` is a `GhostEnv` (so a `RewardEnv`: same reward, tail, act_delay,
-obs_noise, decision_ticks) whose opponent of the episode is one of
+`PoolEnv` is a `GhostEnv` (so a `RewardEnv`) whose opponent is drawn per episode:
+  ghost    a recorded human of the training split, replayed exactly
+  clone    a network checkpoint on a recorded deck, sampled from team 1's own
+           observation, behind the same ActuationDelay as our seat
+  teacher  the scripted UtilityTeacher at a rung drawn from the config
+  self     a checkpoint of our own policy on our deck
+Ghost and clone episodes can start mid-match: a recorded Hog 2.6 match is replayed
+(with the tower guard) to a random tick, we take the human's seat, and the opponent
+continues as that match's ghost or as a clone on its deck.
 
-  ghost    a recorded human of the training split replayed exactly (any deck,
-           uniform over recorded sides = the real deck frequency)
-  clone    a network (a checkpoint path) holding a deck drawn the same way,
-           sampled at its own temperature from team 1's own observation
-           (engine floats + the v2 tail of seat 1), through the same
-           ActuationDelay as our seat
-  teacher  the scripted UtilityTeacher at a rung drawn from the config, on a
-           deck drawn the same way, its generator seeded per episode
-  self     a checkpoint of our own policy (latest snapshot or a past one) on
-           our deck
+Config key `pool`: a dict or JSON path merged over DEFAULT_POOL
+(training/pool_gen2_default.json documents the default). `set_pool(dict)` takes
+effect at the next reset.
 
-and, for ghost and clone episodes, with a configurable overall probability the
-episode STARTS MID-MATCH: a recorded Hog 2.6 match of the training split is
-replayed (GhostEnv's prefix, with the tower guard) to a random tick, we take the
-human's seat as it is then, and the opponent goes on as the ghost of that match
-or as the clone holding that opponent's deck.
+`opp_inference`: "worker" runs the opponent network in this env on one CPU thread;
+"main" expects the caller to pass team 1's action in the action key "opp", computed
+from info["obs1"] (`PoolOppDriver` does this batched).
 
-Config key `pool`: a dict or a JSON path, merged over DEFAULT_POOL (see
-training/pool_gen2_default.json for the documented default). `set_pool(dict)`
-(e.g. `envs.call("set_pool", {...})`) changes weights and checkpoint paths; it
-takes effect at the next reset, no worker restart.
+Every episode has one seed, from reset(seed=s) or the env's own stream, and every
+generator restarts from it, so reset(seed=info["episode_seed"],
+options={"spec": info["opp_spec"]}) replays the episode for the same actions.
 
-Where the opponent network runs (`opp_inference`):
-  "worker" (default)  inside this env, on CPU, one thread; nothing for the
-                      trainer to do.
-  "main"              the caller computes team 1's action from info["obs1"]
-                      and passes it in the action key "opp" (league_env's
-                      protocol); `PoolOppDriver` does that batched per checkpoint.
-
-Seeding: every episode has ONE seed. reset(seed=s) uses s; an auto-reset draws
-the next from the env's own stream (restarted by the last explicit seed). The
-engine, the teacher's generator, the delay, the observation noise, the opponent
-draw and the opponent network's sampler are all restarted from it, so
-reset(seed=info["episode_seed"], options={"spec": info["opp_spec"]}) replays the
-episode for the same actions.
-
-info (reset and every step): opp_kind (index into KIND_NAMES), opp_deck (8 card
-ids), opp_deck_id (crc32 of the sorted ids), opp_ckpt (checkpoint name, "" for
-ghost / teacher), opp_rung, start_tick, midmatch, start_fallback (a mid-match
-start whose replayed prefix ended early: played from tick 0), episode_seed, opp_spec (JSON),
-pool_episode, and `priv`: the privileged-critic vector (PRIV layout below).
+info carries opp_kind, opp_deck, opp_deck_id (crc32 of the sorted ids), opp_ckpt,
+opp_rung, start_tick, midmatch, start_fallback, episode_seed, opp_spec (JSON),
+pool_episode and `priv` (the privileged-critic vector, layout PRIV).
 """
 import bisect
 import collections
@@ -71,94 +51,62 @@ NEURAL = (CLONE, SELF)
 
 DEFAULT_POOL = {
     "weights": {"ghost": 0.35, "clone": 0.35, "teacher": 0.10, "self": 0.20},
-    # Share of ALL episodes that start mid-match. Only ghost and clone episodes
-    # can (see "midmatch.kinds"), so the chance given such a kind is
-    # p_midmatch / (their summed weight), capped at 1.
+    # Share of all episodes that start mid-match. Only "midmatch.kinds" can, so the
+    # chance given such a kind is p_midmatch / (their summed weight), capped at 1.
     "p_midmatch": 0.30,
     "midmatch": {"start": [200, 2400], "kinds": ["ghost", "clone"], "guard": True},
     "ghost": {"split": "train", "faced": "any"},
-    # "build_answer_p" (clone): the teacher's committed building answer (below) on the clone seat
-    # (_install_net_build_answer; 0 = off, bit for bit). The network still decides every step; a
-    # commitment only masks the building before its row and puts it on the pull cell with the largest
-    # geometric margin over the lane tower when the unit's landing row reaches the drawn row.
+    # clone "build_answer_p": the committed building answer on the clone seat
+    # (_install_net_build_answer; 0 = off). The network still decides every step.
     "clone": {"ckpts": [], "temp": 1.0, "decks": "ghost", "meta_share": 0.0, "build_answer_p": 0.0},
-    # "lag_share": the share of teacher episodes in which the teacher's cards take as long to land as ours
-    # (the act delay; name suffix "+lag"). Why (2026-11-24): it decides on the true state and its card is
-    # on the board the same tick, so its answer to our Hog Rider lands within 0.5 s of it (0.99 plays per
-    # Hog in the first 2 s, 0.47 by chance). In the 26 recorded live matches no answer lands before 2 s
-    # (0.26 per Hog in the first 2 s, 0.31 by chance; peak 2.5-3.5 s): a person has to see the card land,
-    # react, and wait out the game's own placement lag (evals/tools/answer_time.py). The search teacher
-    # piloting OUR deck wins 50 % of teacher episodes with no delay and 8 % with ours
-    # (evals/tools/pilot_probe.py), so against the instant teacher the delay decides, not the play.
-    # "build_answer_p": the chance, per enemy building-only win condition, that the teacher commits to
-    # answering it with a defensive building from its hand (_install_build_answer; 0 = off, bit for bit:
-    # no draw). Why (2026-11-24, scratch bld_probe/bld_ana): when a building comes, the teacher defends
-    # our Hog like people (0.71 hits a play against 0.71), but it comes in 22-34 % of our Hog plays
-    # against people's 70 %. The teacher decides with the Hog on the bridge (row 15) and 2.9 elixir and
-    # has spent the building's price by then; people put it down with the Hog at row 20.9 (world y).
-    # "build_reserve": once an enemy building-only win condition has been on the board, while a
-    # defensive building is in hand and none of the teacher's own stands, a play that takes the elixir
-    # (less the plays in flight) below the building's price gets a margin nothing clears, unless enemy
-    # troops on the teacher's half pass tactics.DECK_COVERAGE_THREAT_HP (an answer is due) (no draw).
+    # teacher keys (all off by default, with no RNG draw):
+    # "lag_share": share of teacher episodes whose cards land with our act delay (name suffix
+    #   "+lag"). The instant teacher answers our Hog Rider far faster than people, who must see the
+    #   card land and wait out the placement lag.
+    # "build_answer_p": chance per enemy building-targeting win condition that the teacher commits to
+    #   answering it with a defensive building placed as late as people do (_install_build_answer).
+    #   Without it the teacher answers with a building far less often than people.
+    # "build_reserve": once such a win condition has been seen, while a defensive building is in hand
+    #   and none stands, plays that would leave less than its price are refused unless enemy troops
+    #   on the teacher's half pass tactics.DECK_COVERAGE_THREAT_HP.
     "teacher": {"rungs": {"8": 1.0, "9": 1.0, "10": 2.0}, "decks": "ghost", "meta_share": 0.0, "lag_share": 0.0,
                 "build_answer_p": 0.0, "build_reserve": False, "attack_bank": 0.0},
-    # "attack_bank" (elixir; 0 = off, bit for bit: no draw, no state): while enemy troop HP on the
-    # teacher's half is at most tactics.DECK_COVERAGE_THREAT_HP, a play that starts an attack (a win
-    # condition, or a troop or combo whose first placement is at or past its bridge row, own y >= 14;
-    # not a spell, not a building, not a plan's due second half) and would leave less than this much
-    # elixir (less the plays in flight) gets a margin nothing clears. Why (2026-11-24, scratch r7_ana):
-    # in the 8 s before our Hog lands the teacher spends 2.45 elixir on such plays against people's 1.15,
-    # starting them at a median 4.9 elixir, and is at 3.2 elixir (median) when the Hog lands against
-    # people's 4.5-6.5; answers to our cheap cards are 0-1 % of its spend there, not the cause.
-    # Decks in use on the ladder now (official API battle logs, training/meta_decks_api.py), drawn by
-    # their counts. "meta_share" of a clone / teacher section is the share of that kind's episodes from
-    # tick 0 that take such a deck (level 11) instead of a recorded side's deck. The recordings stop
-    # before some cards existed (Minion Giant: 8 % of decks in the pool of 2026-11-18, none in the data).
+    # "attack_bank" (elixir): while enemy troop HP on the teacher's half is at most
+    #   tactics.DECK_COVERAGE_THREAT_HP, a play that starts an attack (a win condition, or a troop
+    #   first placed at own y >= 14) and would leave less than this much elixir is refused. Without
+    #   it the teacher spends on attacks right before our Hog lands far more than people do.
+    # Current ladder decks (official API battle logs, training/meta_decks_api.py), drawn by count.
+    # A clone / teacher section's "meta_share" is the share of its tick-0 episodes that take such a
+    # deck (level 11) instead of a recorded one; the recordings predate some cards.
     "meta": {"path": "data/decks/meta_api_pool.json"},
-    # Our own recorded live matches as replay opponents (training/live_ghost_build.py): a second,
-    # small store. "share" is the share of ALL episodes drawn from it; they come out of the ghost
-    # kind's episodes (0 = off: no extra random draw, old streams stand). The opponent is always the
-    # human side (the side that faced our deck), and every match of the store has the same weight.
-    # "p_mid" is the chance such an episode starts mid-match, both recorded sides replayed up to the
-    # hand-over (null = the pool's own chance). "spend" keeps the matches whose kept opponent elixir /
-    # elixir the opponent can have had is inside the range: below it the reader missed too many
-    # plays, above it it invented some (the replay then gets elixir the opponent never had).
-    # "towers": at a mid-match hand-over the six towers are set to the health the live reader measured
-    # at that second (the store's towers.npy). The re-simulated prefix does not reproduce it: the reader
-    # misses about a fifth of the opponent's elixir, so our towers came out too healthy (0.83 of full
-    # health against 0.75 measured; mean absolute error 0.107, with the setting 0.011; 14 training
-    # matches, hand-overs at 1/3 and 2/3 of the match, 2026-11-23).
-    # The trainer's per-checkpoint table has the rows ghost:live and ghost:live+mid.
+    # Our recorded live matches as replay opponents (training/live_ghost_build.py), a second store.
+    # "share": share of all episodes, taken from the ghost kind's (0 = off, no extra draw). The
+    # opponent is always the human side and every match has the same weight. "p_mid": chance of a
+    # mid-match start (null = the pool's own). "spend": keep matches whose recorded opponent spend /
+    # possible spend is in range (below, the reader missed plays; above, it invented some).
+    # "towers": at a mid-match hand-over, set the towers to the health the live reader measured then
+    # (towers.npy); the re-simulated prefix leaves our towers too healthy because the reader misses
+    # part of the opponent's elixir.
     "live": {"path": "data/ghost/live1", "share": 0.0, "p_mid": None, "spend": [0.6, 1.1], "towers": True},
-    # Episodes that start with the six towers as a live match had them. "share" of the episodes of
-    # "kinds" (0 = off: no extra random draw, old streams stand) take the tower health the live reader
-    # measured at one second of one training match of the live store (its towers.npy): a start from
-    # tick 0 takes a second between "window" shares of that match, a mid-match start of the recorded
-    # store the second of its own hand-over. Why (2026-11-23): in the live matches we are behind on
-    # towers 47 % of the seconds from a third of the match on, in the simulator 8 % of the decisions, and
-    # "our towers down, theirs untouched" is 2-5 % of the simulator's tower-down decisions; there the
-    # policy stops playing (p(play) 0.004 at 8+ elixir live). The trainer's per-checkpoint table has
-    # its own rows for these episodes (name suffix "+behind"). Live-store episodes are never touched.
-    # Two optional keys (2026-11-28, runs/behind_1128/SWITCH_PLAN.md; absent or 0 = off: no extra random
-    # draw, old streams stand; they are not written here so that the default pool is unchanged):
-    # "intact" (0-1): the chance that a tick-0 behind start takes its second from the seconds inside the
-    #   window where at least one of our Princess Towers is down and both of theirs are above 60 %.
-    # "live_mid" (0-1): the chance that a tick-0 behind start of a clone or teacher episode (not a bld
-    #   one) instead starts mid-match at that second of that live match: both recorded sides replayed up
-    #   to the hand-over as the live store's own mid-match starts (so the clock, the spend counters and the
-    #   units on the board, an enemy push in progress included, are the match's), the six towers set to
-    #   the measured health, then the clone or teacher takes the human seat with the human's deck. Only
-    #   human seats of side 1 and hand-overs inside the midmatch start range (and 20 s before the end of
-    #   the recording) qualify; otherwise the tick-0 behind start stands. Name suffix "+livemid".
+    # "Behind" starts: towers as a live match had them. "share" of the episodes of "kinds" (0 = off,
+    # no extra draw) take the measured tower health at one second of a live-store training match: a
+    # tick-0 start uses a second between the "window" shares of the match, a mid-match start its own
+    # hand-over second. Live matches spend far more time behind on towers than the simulator does.
+    # Name suffix "+behind"; live-store episodes are never changed. Optional keys (absent = off):
+    # "intact" (0-1): chance a tick-0 behind start uses a second where one of our Princess Towers is
+    #   down and both of theirs are above 60 %.
+    # "live_mid" (0-1): chance a tick-0 behind start of a clone or teacher episode instead starts
+    #   mid-match at that second of the live match (both sides replayed, towers set to the measured
+    #   health, the clone or teacher on the human seat with its deck). Only side-1 human seats and
+    #   hand-overs inside the midmatch range qualify. Name suffix "+livemid".
     "behind": {"share": 0.0, "kinds": ["teacher", "clone", "ghost"], "window": [0.33, 0.85]},
     "self": {"ckpts": [], "temp": 1.0},
     "opp_inference": "worker",
     "priv": True,
 }
 
-# ------------------------------------------------------ privileged vector ---
 _CELLS = C.BOARD_W * C.BOARD_H
-#: Unit-health planes of the CLEAN team-0 observation: own troops (3), own
+#: Unit-health planes of the clean team-0 observation: own troops (3), own
 #: buildings, enemy troops (3), enemy buildings.
 PRIV_UNIT_CHANNELS = 8
 PRIV = {
@@ -179,7 +127,7 @@ def deck_id(deck):
 
 
 def load_pool_config(pool):
-    """dict | JSON path | None -> a full pool config (DEFAULT_POOL merged)."""
+    """A full pool config from a dict, JSON path or None, merged over DEFAULT_POOL."""
     if isinstance(pool, str):
         with open(pool) as fh:
             pool = json.load(fh)
@@ -199,8 +147,10 @@ def merge_pool(base, over):
 
 
 def _ckpts(entries):
-    """[path | {path, weight, name}] -> [(path, weight, name)] with weight > 0.
-    A relative path is relative to the repository root."""
+    """[(path, weight, name)] with weight > 0 from [path | {path, weight, name}].
+
+    A relative path is relative to the repository root.
+    """
     out = []
     for e in entries or ():
         e = {"path": e} if isinstance(e, str) else dict(e)
@@ -226,12 +176,10 @@ def _weighted(rng, items, weights):
     return items[-1]
 
 
-# ---------------------------------------------------------- policy adapter ---
 class OppPolicy:
-    """The one place this file touches a network: a checkpoint behind
-    act(obs, state, ready) -> (slot, x, y, ability flags, state). Today it wraps
-    obs_compat.load_policy (gen-1 nets behind their adapter, v2 nets, and
-    whatever load_policy returns for newer checkpoints with the same interface).
+    """A checkpoint behind act(obs, state, ready) -> (slot, x, y, ability flags, state).
+
+    Wraps obs_compat.load_policy, which loads every network generation behind one interface.
     """
 
     def __init__(self, path):
@@ -258,16 +206,15 @@ class OppPolicy:
             self.net.set_opp_deck(list(opp_deck))
         self._temp = float(temp)
         if hasattr(self.net, "set_sampling"):
-            # A net that tempers WHAT / WHERE itself and keeps WHEN as trained.
+            # A net that tempers what / where itself and keeps when as trained.
             self.net.set_sampling(what_temp=float(temp), where_temp=float(temp),
                                   when_temp=float(when_temp), when_bias=float(when_bias))
             self._temp = 1.0
         self._slots = ability_engine_slots(list(own_deck))
         if hasattr(self.net, "set_ability_slots"):
-            # A net with one generic head per engine slot (net_v3) returns the heads
-            # of the slots it was last told about, and it is loaded for OUR deck
-            # (slot 1 only). Tell it this seat's deck, or a second Champion / Hero
-            # in slot 2 is never pressed.
+            # A net with one generic head per engine slot (net_v3) is loaded for our
+            # deck (slot 1 only). Tell it this seat's slots, or a second Champion /
+            # Hero in slot 2 is never pressed.
             self.net.set_ability_slots(self._slots)
         self.configured = (tuple(own_deck), tuple(opp_deck), float(temp), float(when_temp), float(when_bias))
 
@@ -278,9 +225,11 @@ class OppPolicy:
         return self.torch.multinomial(p, 1, generator=gen).squeeze(-1)
 
     def act(self, obs, state, ready, gen=None):
-        """obs (B, D) float tensor of this seat's own observations, state (h, c),
-        ready (B, 2) bool for engine ability slots 1 and 2. -> card slot (B,),
-        x (B,), y (B,) in the seat's own frame, ab (B, 2) bool, state."""
+        """One batched action for this seat.
+
+        obs (B, D) in the seat's own frame, state (h, c), ready (B, 2) bool for ability
+        slots 1 and 2. Returns card slot, x, y (seat frame), ab (B, 2) bool and state.
+        """
         torch, net = self.torch, self.net
         with torch.no_grad():
             mask = net.affordability_mask(obs)
@@ -306,8 +255,7 @@ POLICY_CACHE = 4
 
 
 def get_policy(path):
-    """A cached OppPolicy; a file rewritten in place (same path, new mtime) is
-    loaded again, so "latest.pth" follows the learner."""
+    """A cached OppPolicy; a file rewritten in place is reloaded, so "latest.pth" follows the learner."""
     key = (os.path.abspath(path), os.path.getmtime(path))
     pol = _POLICIES.get(key)
     if pol is None:
@@ -323,10 +271,11 @@ def get_policy(path):
 
 
 class _LaggedTeacher:
-    """The scripted teacher with a player's placement lag. `delayable`, so with act_delay RewardEnv sends
-    its card plays through ActuationDelay like ours (same delay of the episode). The teacher reads its hand
-    and elixir from the game, where a card on its way is still in the hand and not yet paid for: such a
-    card is not offered again, and a second card must be affordable after the ones in flight."""
+    """The scripted teacher with a player's placement lag, through the episode's ActuationDelay.
+
+    The game still shows a card in flight as in hand and unpaid, so it is not offered again
+    and another card must be affordable after the ones in flight.
+    """
 
     delayable = True
 
@@ -339,7 +288,7 @@ class _LaggedTeacher:
         self.inner, self._obs = inner, None
         return self
 
-    def __getattr__(self, name):                       # set_deck, reset, debug fields: the teacher's own
+    def __getattr__(self, name):                       # everything else is the teacher's own
         if name == "inner":
             raise AttributeError(name)
         return getattr(self.inner, name)
@@ -368,22 +317,21 @@ class _LaggedTeacher:
         return self.inner.ability_flags(game, obs1)
 
 
-#: The rows (world y, the enemy's forward axis; river 15-18, the teacher's Princess Towers at 27) at
-#: which the enemy win condition stands when the building lands: people's quartiles against our Hog in
-#: the clean live3 matches (n 36; 10th, 25th, 50th, 75th, 90th percentile), drawn piecewise linearly.
+#: Rows (world y, the enemy's forward axis; river 15-18, the teacher's Princess Towers at 27) where
+#: the enemy win condition stands when a person's building lands against our Hog (10th, 25th, 50th,
+#: 75th, 90th percentile, measured on live matches), drawn piecewise linearly.
 BUILD_ROW_Q = ([0.0, 0.25, 0.5, 0.75, 1.0], [17.9, 18.9, 20.9, 21.9, 23.4])
-#: Past this row no building cell still pulls a Hog off the tower (engine probe, Cannon: the centre
-#: cell up to 21.6 with no hit, cells nearer the lane up to 23.7 after one hit); the commitment ends.
+#: Past this row no building cell still pulls a Hog off the tower (engine probe with a Cannon);
+#: the commitment ends.
 BUILD_LAST_ROW = 23.5
-#: The pull cells offered besides best_building_cell (own frame, for a left-lane unit): the teacher's
-#: centre pull (8, 11) and the two cells towards the lane, where people put it (mirrored x 6-8).
+#: Pull cells offered besides best_building_cell (own frame, for a left-lane unit): the centre
+#: pull (8, 11) and the two cells towards the lane, where people put it.
 BUILD_PULL_XS, BUILD_PULL_ROW = (6, 7, 8), 11.0
 
 
 @functools.lru_cache(maxsize=None)
 def _wincon_targeter(cid):
-    """A building-only targeter that is a real win condition (card stats, then the teacher's own tower
-    probe): Hog Rider, Giant, Balloon, Ram Rider ...; not an Ice Golem or a Skeleton Barrel."""
+    """A building-only targeter that is a real win condition (Hog Rider, Giant ...; not Ice Golem)."""
     from python_ai.opponents import teacher as T  # noqa: PLC0415
     try:
         b = C.E.get_card_stats(int(cid))["base"]
@@ -395,8 +343,7 @@ def _wincon_targeter(cid):
 
 @functools.lru_cache(maxsize=None)
 def _defensive_building(cid):
-    """A building that stands in the way: it shoots or spawns defenders. Not siege (X-Bow, Mortar),
-    deploy-anywhere (Goblin Drill) or a collector."""
+    """A building that shoots or spawns defenders; not siege, deploy-anywhere or a collector."""
     from python_ai.opponents import teacher as T  # noqa: PLC0415
     info = C.E.get_card_info(int(cid))
     if not info["is_building"] or info.get("deploy_anywhere", False) or T.siege_building(int(cid)):
@@ -409,20 +356,20 @@ def _regen_per_tick(tick):
 
 
 def _bld():
-    """training/bld_teacher.py, the building-heavy teacher variant (pool section "bld"; imported only when on)."""
+    """training/bld_teacher.py, the building-heavy teacher (pool section "bld"), imported only when on."""
     from training import bld_teacher  # noqa: PLC0415
     return bld_teacher
 
 
 class _BuildCommit:
-    """The commitment of the building answer for one seat (`team`), shared by the teacher
-    (_install_build_answer) and the clone seat (_install_net_build_answer).
+    """The building-answer commitment for one seat, shared by the teacher and the clone seat.
 
-    When an enemy win-condition building-targeter is on the board, a defensive building is in the hand
-    and none of the seat's buildings already stands nearer to the unit's path than the tower, the seat
-    rolls once for that unit with probability p. On a hit it draws a row (BUILD_ROW_Q) and is committed
-    until it fires, or the unit dies, is pulled by a building, passes BUILD_LAST_ROW, or the building
-    leaves the hand or is on its way. `log` holds (event, tick, ...) for probes."""
+    When an enemy win-condition building-targeter is on the board, a defensive building is in
+    hand and no building of the seat already pulls the unit, the seat rolls once per unit with
+    probability p. On a hit it draws a row (BUILD_ROW_Q) and stays committed until it fires or
+    the unit dies, is pulled, passes BUILD_LAST_ROW, or the building leaves the hand.
+    `log` holds (event, tick, ...) records.
+    """
 
     def __init__(self, env, team):
         self.env, self.me = env, int(team)
@@ -439,7 +386,7 @@ class _BuildCommit:
     def fwd(self, y):                                  # the enemy's progress towards the seat
         return float(y) if self.me == 1 else float(C.BOARD_H - 1) - float(y)
 
-    def world_y(self, own_y):                          # own-frame y -> world y (x is not mirrored)
+    def world_y(self, own_y):                          # own-frame y to world y (x is not mirrored)
         return float(own_y) if self.me == 0 else float(C.BOARD_H - 1) - float(own_y)
 
     def inflight(self):
@@ -499,7 +446,7 @@ class _BuildCommit:
                     continue
                 row = float(np.interp(self.rng.random(), *BUILD_ROW_Q))
                 if self.standing_pull(units, v, row):
-                    continue                           # (no roll: an answer already stands)
+                    continue                           # no roll: an answer already stands
                 self.rolled.add(v["id"])
                 if self.rng.random() < self.p:
                     self.unit, self.row = v["id"], row
@@ -510,11 +457,13 @@ class _BuildCommit:
         return (u, builds, fly) if self.unit is not None else None
 
     def timing(self, game, u, builds, fly):
-        """(due, y, trigger, elixir, cost, spare): `due` at the decision nearest to the unit's landing
-        row reaching the drawn row (from half a decision before it), or at the last decision whose
-        building still lands before BUILD_LAST_ROW; due but not affordable, it stays due every decision
-        until then (update releases it "past" after). `spare`: the elixir that may go on other plays
-        meanwhile (None when due and affordable)."""
+        """(due, y, trigger, elixir, cost, spare).
+
+        Due at the decision nearest to the unit's landing row reaching the drawn row, or at the
+        last decision whose building still lands before BUILD_LAST_ROW; if not affordable it stays
+        due until then. `spare` is the elixir other plays may use meanwhile (None when due and
+        affordable).
+        """
         tick = int(game.get_current_tick())
         speed = self.speed(u)
         lead, step = self.lead_ticks(), self.step_ticks()
@@ -523,8 +472,8 @@ class _BuildCommit:
                                                                 for e in fly)
         cost = min(float(C.E.get_card_info(c)["cost"]) for _, c in builds)
         y = self.fwd(u["y"])
-        # (the half decision keeps the placement median at the drawn row's: firing only at or past
-        # it would land half a decision's travel later on average)
+        # The half decision keeps the median placement at the drawn row; firing only at or past it
+        # would land half a decision's travel late on average.
         last = y + speed * (lead + step) > BUILD_LAST_ROW   # waiting one more decision overshoots
         if y < trigger - speed * step / 2.0 and not last:
             ticks = (trigger - y) / speed if speed > 0 else 0.0
@@ -534,9 +483,10 @@ class _BuildCommit:
         return True, y, trigger, elixir, cost, None
 
     def cells(self, obs_own, u):
-        """Own-frame cells: best_building_cell, plus the pull row in front of the King from its centre
-        cell out towards the unit's lane (a Hog goes for the nearest building: past row ~21.6 only a cell
-        nearer the lane is nearer than the tower), mirrored to that lane."""
+        """Own-frame candidate cells: best_building_cell plus the pull row towards the unit's lane.
+
+        Past row ~21.6 only a cell nearer the lane is nearer to a Hog than the tower.
+        """
         from python_ai.advisors import tactics  # noqa: PLC0415
         x0, y0, _ = tactics.best_building_cell(obs_own)
         cells = {(float(int(x0)), float(int(y0)))}
@@ -548,38 +498,27 @@ class _BuildCommit:
 
 ATTACK_ROW = 14.0      # own-frame row from which a first placement counts as starting an attack
 
-# 2026-11-28 (runs/swarm_1128/SWITCH_PLAN.md). Two optional pool keys, absent / 0 = off: no extra random draw, no
-# wrapper, old streams stand (they are not written into DEFAULT_POOL so that the default pool is unchanged).
-#   "swarm": {"share": p, "kinds": ["teacher", "clone"], "lead": [lo, hi], "cards": [engine ids]}: the chance p
-#     that a tick-0 clone or teacher episode (not a bld one, not already a behind start) instead starts mid-match
-#     at an opponent swarm play of a live-store training match (human seat, side 1): both recorded sides replayed
-#     up to the hand-over = the play's tick + U(lo, hi) seconds (the swarm on the board and on its way, our
-#     elixir and hand as they were), the six towers set to the measured health, both of our Princess Towers
-#     standing; then the clone / teacher takes the human seat with the human's deck. Name suffix "+swarmstart".
-#     "cards" defaults to SWARM_START_CARDS. Why: in the sim the policy's p(play) moves 0.04 when a swarm on
-#     our half is removed from its observation, and its Log lands at fixed tiles (runs/swarm_1128/REPORT.md).
-#   "teacher": {"swarm_bonus": b, "swarm_cards": [engine ids]}: b (elixir-equivalent score units, 0-10) added to
-#     the teacher's rollout score of every candidate that plays one of swarm_cards (default SWARM_BONUS_CARDS:
-#     Elite Barbarians, Royal Recruits, Suspicious Bush, base and evo). Why: when in its deck the teacher plays
-#     Elite Barbarians 1.6 and Royal Recruits 0.2 times a match against about 4 for people.
-#     "swarm_save": s (0-10): s subtracted from every other playing candidate while one of swarm_cards is in the
-#     teacher's hand, so it keeps elixir for the swarm card (the bonus alone hardly moves the rate: the card is
-#     seldom affordable when the teacher looks at it).
+# Optional swarm keys, absent / 0 = off (no extra draw, no wrapper):
+#   "swarm": {"share": p, "kinds": [...], "lead": [lo, hi], "cards": [engine ids]}: chance p that a tick-0
+#     clone or teacher episode (not bld, not a behind start) instead starts mid-match lo..hi s after an
+#     opponent swarm play of a live-store match (side-1 human seat, both our Princess Towers standing),
+#     towers set to the measured health, the clone / teacher on the human seat. Name suffix "+swarmstart".
+#     "cards" defaults to SWARM_START_CARDS.
+#   "teacher": {"swarm_bonus": b, "swarm_cards": [...]}: b (score units, 0-10) added to every candidate
+#     that plays a swarm card (default SWARM_BONUS_CARDS: Elite Barbarians, Royal Recruits, Suspicious
+#     Bush, base and evo). The teacher plays these far less often than people.
+#     "swarm_save": s (0-10) subtracted from every other playing candidate while a swarm card is in hand,
+#     so the teacher keeps elixir for it.
 SWARM_START_CARDS = (17, 178, 77, 150, 85, 12, 133, 112, 42, 149, 8, 155, 24, 125, 4, 23, 78, 126, 41, 109,
                      132, 76, 110)
 SWARM_BONUS_CARDS = (17, 178, 77, 150, 85)
-# 2026-11-28 (runs/swarm_stack_1128/SWITCH_PLAN.md). "teacher": {"swarm_stack": p, ...}, absent / 0 = off (no draw,
-#   no wrapper change). With chance p per (non-bld) teacher episode the teacher HOLDS its swarm_cards card until
-#   (a) its own other units on the board are worth >= stack_board elixir (distinct cards, as opp_value_other of
-#   runs/swarm_events_1128) with at least one non-building unit on or past its bridge (engine row <= 18 in its
-#   half's frame) and (b) its elixir is >= stack_elixir; then a swarm play in that push's lane gets +stack_bonus
-#   (other lane: still held) and, for 5 s (STACK_FOLLOW_S) after the swarm play lands, every other play gets
-#   +stack_follow_bonus with the save charge suspended. While its elixir is below stack_elixir, other plays pay
-#   the stack_save charge (default -1 = swarm_save; it banks, with 0 it does not); at or above it they are free (it builds the
-#   push). Held swarm candidates also leave the candidate list (so the teacher's epsilon pick skips them). The hold is
-#   released stack_hold_s seconds after the card came into hand (then swarm_bonus / swarm_save as without the
-#   option). Why: live, the heavy swarm lands on a board holding a median 5.5 elixir of other enemy units (70 %
-#   >= 4), from ~8.5 elixir, with ~1.35 elixir of support in 5 s; the teacher played it alone (15 %, 6.1, 0.58).
+# "teacher": {"swarm_stack": p, ...}, absent / 0 = off. With chance p per (non-bld) teacher episode the
+#   teacher holds its swarm card until (a) its other units on the board are worth >= stack_board elixir
+#   (distinct cards) with a non-building unit on or past its bridge, and (b) its elixir is >= stack_elixir.
+#   Then a swarm play in that push's lane gets +stack_bonus, and for STACK_FOLLOW_S after it lands every
+#   other play gets +stack_follow_bonus. Below stack_elixir other plays pay stack_save (-1 = swarm_save).
+#   Held swarm candidates also leave the candidate list. The hold ends stack_hold_s after the card came
+#   into hand. People play the heavy swarm into an existing push; the teacher plays it alone.
 STACK_DEFAULTS = {"stack_board": 4.0, "stack_elixir": 7.5, "stack_hold_s": 20.0, "stack_save": -1.0,
                   "stack_follow_bonus": 2.0, "stack_bonus": 3.0}          # stack_save -1 = swarm_save
 STACK_FOLLOW_S = 5.0
@@ -593,14 +532,14 @@ def _stack_cost(cid):
         try:
             i = G.card_info(cid)
             c = (float(i["cost"]), bool(i.get("is_building")))
-        except Exception:      # (spawned units have no card)
+        except Exception:      # spawned units have no card
             c = (0.0, False)
         _STACK_COST[cid] = c
     return c
 
 
 def _stack_view(env, st, me):
-    """Once per decision tick: update the episode's hold state and return it (the board read from the engine)."""
+    """Update and return the episode's hold state, once per decision tick."""
     k = st["k"]
     tick = int(env.get_current_tick())
     if k.get("tick") == tick:
@@ -645,9 +584,10 @@ def _stack_view(env, st, me):
 
 
 def _swarm_bonus_begin(teacher, bonus, cards, save=0.0, stack=None):
-    """Set the teacher's swarm bonus (and save charge, and the swarm_stack hold when `stack` is a dict) for one
-    episode; the score wrapper is installed on first use only (with bonus 0, save 0 and no stack it returns the
-    teacher's own score unchanged)."""
+    """Set the teacher's swarm bonus, save charge and optional swarm_stack hold for one episode.
+
+    The score wrapper is installed on first use; with everything off it returns the teacher's own score.
+    """
     st = getattr(teacher, "_swarm_bonus_st", None)
     if st is None:
         if bonus <= 0.0 and save <= 0.0 and not stack:
@@ -670,7 +610,7 @@ def _swarm_bonus_begin(teacher, bonus, cards, save=0.0, stack=None):
                 if k["holding"]:
                     sv = st["stack"]["stack_save"]
                     return sc - (st["s"] if sv < 0 else sv) if not k["el_ok"] else sc    # bank up to stack_elixir
-                # (released or no swarm card in hand: the plain bonus / save below)
+                # released or no swarm card in hand: the plain bonus / save below
             if cand.steps and (st["b"] > 0.0 or st["s"] > 0.0):
                 if any(int(c) in st["cards"] for c in cand.cards):
                     sc += st["b"]
@@ -682,7 +622,7 @@ def _swarm_bonus_begin(teacher, bonus, cards, save=0.0, stack=None):
     st["b"], st["s"], st["cards"] = float(bonus), float(save), frozenset(int(c) for c in cards)
     st["stack"] = dict(stack) if stack else None
     st["k"] = {"tick": None, "last": {}, "hold_from": None, "follow_until": -1, "plays": 0} if stack else None
-    if stack and not st.get("cw"):          # held swarm candidates also leave the list (the epsilon-random pick)
+    if stack and not st.get("cw"):          # held swarm candidates also leave the list (epsilon-random pick)
         cands = teacher.candidates
 
         def candidates_sw(env, obs_own, elixir=None):
@@ -700,20 +640,15 @@ def _swarm_bonus_begin(teacher, bonus, cards, save=0.0, stack=None):
 
 
 def _install_build_answer(teacher, env):
-    """Give a UtilityTeacher `build_answer_begin(p, seed, lagged, reserve=False)` (p 0 and no reserve =
-    its own behaviour, bit for bit): see "build_answer_p" and "build_reserve" in DEFAULT_POOL. Wraps the
-    instance's act and margin_for.
+    """Give a UtilityTeacher `build_answer_begin(p, seed, lagged, reserve, attack_bank)`.
 
-    Committed (_BuildCommit): a play that would leave it unable to pay for the building when the unit
-    reaches the drawn row, and the building itself before then, get a margin nothing clears; when the
-    unit's landing row (the unit's speed times the act delay ahead in lagged episodes) reaches the drawn
-    row it plays the building on the best of the _BuildCommit cells by rollout score, without the play
-    margin.
+    See "build_answer_p", "build_reserve" and "attack_bank" in DEFAULT_POOL; all off leaves the
+    teacher unchanged. Wraps the instance's act and margin_for.
 
-    Reserve: once an enemy win-condition building-targeter has been on the board, while a defensive
-    building is in hand (not in flight), none of the teacher's buildings stands and enemy troop HP on its
-    half is at most tactics.DECK_COVERAGE_THREAT_HP, a play that takes the elixir (less the plays in
-    flight) below the cheapest such building's price gets a margin nothing clears."""
+    While committed (_BuildCommit), the building and any play that would leave it unaffordable at
+    the drawn row are refused; when the unit's landing row reaches the drawn row the building goes
+    on the best _BuildCommit cell by rollout score, without the play margin.
+    """
     from python_ai.advisors import tactics  # noqa: PLC0415
     from python_ai.opponents import teacher as T  # noqa: PLC0415
     act, margin_for = teacher.act, teacher.margin_for
@@ -775,9 +710,9 @@ def _install_build_answer(teacher, env):
         legal = [T.Candidate.single(s, c, x, yy, "building") for s, c in builds
                  if float(C.E.get_card_info(c)["cost"]) <= elixir + 1e-6
                  for x, yy in cells if game.is_valid_placement(c, x, teacher.to_absolute_y(yy), me)]
-        if not legal:                                  # no cell: the teacher's own act, once
+        if not legal:                                  # no legal cell: the teacher's own act
             return act(game, obs_own)
-        # Due: the bookkeeping of teacher.act, then the best building cell by rollout score.
+        # Due: teacher.act's bookkeeping, then the best building cell by rollout score.
         teacher.cycle.observe(game.get_hand_for_team(me))
         teacher._observe_opponent_spend(game)
         if teacher.pending is not None and not teacher.tick_plan():
@@ -815,19 +750,18 @@ def _install_build_answer(teacher, env):
 
 
 def _install_net_build_answer(net, env):
-    """Give the network seat (_NetTeacher) `build_answer_begin(p, seed)` (p 0 = the network alone, bit for
-    bit): see the clone's "build_answer_p" in DEFAULT_POOL. Wraps the instance's act.
+    """Give the network seat (_NetTeacher) `build_answer_begin(p, seed)`; p 0 leaves it unchanged.
 
-    The network is asked every step as before (its state and random stream move the same). While
-    committed (_BuildCommit; the lead is always the act delay: the seat is delayable) its choice of a
-    defensive building is replaced by no play until the unit's landing row reaches the drawn row; then,
-    if the elixir less the plays in flight pays for it, the building goes on the _BuildCommit cell with
-    the largest margin dist(P, nearest tower of ours) - dist(P, cell), P = (unit x, drawn row)."""
+    The network is still asked every step, so its state and random stream are unaffected. While
+    committed, its choice of a defensive building becomes no play until the unit's landing row
+    reaches the drawn row; then, if affordable, the building goes on the _BuildCommit cell with the
+    largest margin dist(P, nearest own tower) - dist(P, cell), P = (unit x, drawn row).
+    """
     act = net.act
     bc = _BuildCommit(env, 1)
 
     def begin(p, seed):
-        bc.begin(p, seed, bool(getattr(net, "delayable", True)))   # lead = the act delay only when delayed
+        bc.begin(p, seed, bool(getattr(net, "delayable", True)))   # lead is the act delay only when delayed
         net.build_answer_log = bc.log
 
     def act_ba(game, obs1):
@@ -875,8 +809,7 @@ def _install_net_build_answer(net, env):
 
 
 class _NetTeacher:
-    """Team 1 as a network, in the worker. The teacher interface the engine env
-    calls; `delayable`, so with act_delay its plays go through ActuationDelay."""
+    """Team 1 as a network in the worker, behind the teacher interface (delayable)."""
 
     delayable = True
 
@@ -910,8 +843,7 @@ class _NetTeacher:
         pass
 
     def observation(self, game, obs1=None):
-        """Seat 1's observation as the wrapper would give it to a learner there:
-        in-flight cards off the bar, plus seat 1's own tail (true plays)."""
+        """Seat 1's observation as a learner there would get it: in-flight cards off, its own tail."""
         env = self.env
         if obs1 is None:
             obs1 = game.get_observation_for_team(1)
@@ -924,7 +856,7 @@ class _NetTeacher:
         import time  # noqa: PLC0415
         t0 = time.perf_counter()
         torch = self.policy.torch
-        if self.policy.configured != self._cfg:       # the cached policy last served another env here
+        if self.policy.configured != self._cfg:       # the cached policy may have served another env
             self.policy.configure(*self._cfg)
         o = torch.as_tensor(self.observation(game, obs1)).unsqueeze(0)
         ready = torch.tensor([[bool(game.is_champion_ability_ready(1, 1)),
@@ -939,11 +871,8 @@ class _NetTeacher:
         return self._ab
 
 
-# --------------------------------------------------------------------- env ---
 class PoolEnv(G.GhostEnv):
-    """See the module docstring. Extra config keys: `pool` (dict | JSON path);
-    everything else is GhostEnv's / RewardEnv's (decision_ticks, act_delay,
-    obs_noise, reward_spec, ghost_convention ...)."""
+    """See the module docstring. Extra config key `pool` (dict | JSON path); the rest is GhostEnv's."""
 
     def __init__(self, env_config=None):
         cfg = dict(env_config or {})
@@ -951,8 +880,8 @@ class PoolEnv(G.GhostEnv):
         cfg.setdefault("ghost_split", pool["ghost"]["split"])
         cfg.setdefault("ghost_faced", pool["ghost"]["faced"])
         cfg.setdefault("ghost_log", False)           # the MatchLog is an evaluation tool
-        # Mid-match start states are rebuilt with the tower guard (ghost.Guard)
-        # during the prefix only; "midmatch.guard": false turns it off.
+        # Mid-match start states use the tower guard during the prefix only;
+        # "midmatch.guard": false turns it off.
         cfg.setdefault("ghost_guard", "prefix" if pool["midmatch"].get("guard", True) else "off")
         super().__init__(cfg)
         if getattr(self, "_tower_troops", False):
@@ -984,10 +913,8 @@ class PoolEnv(G.GhostEnv):
             sp["opp"] = spaces.Box(low=0.0, high=64.0, shape=(OPP_DIM,), dtype=np.float32)
             self.action_space = spaces.Dict(sp)
 
-    # -- pool config ---------------------------------------------------------------
     def set_pool(self, over):
-        """Merge `over` (dict or JSON path) into the pool at the next reset:
-        weights, p_midmatch, checkpoint lists, temperatures, rungs."""
+        """Merge `over` (dict or JSON path) into the pool from the next reset on."""
         if isinstance(over, str):
             with open(over) as fh:
                 over = json.load(fh)
@@ -1043,7 +970,7 @@ class PoolEnv(G.GhostEnv):
         if bs > 0:
             self._behind_table(live)                 # a store without towers.npy is refused here
         if float((pool.get("bld") or {}).get("share", 0.0)) > 0:
-            _bld().check(self, pool, w)              # (off: nothing imported)
+            _bld().check(self, pool, w)              # imported only when on
         sb = float(pool["teacher"].get("swarm_bonus", 0.0))
         if not 0.0 <= sb <= 10.0:
             raise ValueError(f"teacher.swarm_bonus must be in [0, 10], got {sb}")
@@ -1113,10 +1040,9 @@ class PoolEnv(G.GhostEnv):
         self._stack_cfg = {k: float(pool["teacher"].get(k, v)) for k, v in STACK_DEFAULTS.items()}
         self._clone_build_p = float(pool["clone"].get("build_answer_p", 0.0))
         self._clone_no_delay = bool(pool["clone"].get("no_delay", False))
-        # "exploiter" (2026-11-29, training/exploit_train.py): share of ALL episodes played by a PPO-trained
-        # exploiter network on the clone seat (opp_kind clone, name "exploiter:<ckpt>"), checkpoint drawn
-        # uniformly, deck drawn as the clone's, always behind the act delay, no building answer, tick 0, no
-        # behind / swarm conversion. 0 / absent = off: no extra random draw (old streams stand).
+        # "exploiter" (training/exploit_train.py): share of all episodes played by an exploiter network
+        # on the clone seat (name "exploiter:<ckpt>"), checkpoint drawn uniformly, deck as the clone's,
+        # always delayed, tick 0, no building answer. 0 / absent = off, no extra draw.
         ex = pool.get("exploiter") or {}
         self._p_exploit = float(ex.get("weight", 0.0))
         self._ck_exploit = []
@@ -1136,8 +1062,8 @@ class PoolEnv(G.GhostEnv):
         if self._clone_build_p > 0 and self._inference != "worker":
             raise ValueError("clone.build_answer_p needs opp_inference 'worker' (the seat runs in the env)")
         self._want_priv = bool(pool.get("priv", True))
-        # "bld" (2026-11-26, training/bld_teacher.py): share of ALL episodes, out of the teacher kind's, played by
-        # the building-heavy teacher variant. 0 / absent = off: nothing imported, no extra random draw.
+        # "bld" (training/bld_teacher.py): share of all episodes, taken from the teacher kind's, played by the
+        # building-heavy teacher. 0 / absent = off: nothing imported, no extra draw.
         self._p_bld = 0.0
         if float((pool.get("bld") or {}).get("share", 0.0)) > 0:
             self._p_bld = _bld().check(self, pool, w)
@@ -1151,8 +1077,7 @@ class PoolEnv(G.GhostEnv):
         return self._codes[faced]
 
     def _live_codes(self, live):
-        """(store, codes) of the live-match store: the human sides of the split
-        whose reader report passes the spend range."""
+        """(store, codes) of the live-match store: human sides of the split within the spend range."""
         path = _repo_path(live["path"])
         lo, hi = (float(x) for x in live.get("spend", (0.0, float("inf"))))
         key = (path, lo, hi)
@@ -1170,9 +1095,10 @@ class PoolEnv(G.GhostEnv):
         return self._live[1], self._live[2]
 
     def _set_live_towers(self, m):
-        """Set the towers of a live match's mid-match start to the measured health
-        at the hand-over second. -> True if the board changed. A tower that is
-        down in the re-simulation stays down; the King is never destroyed here."""
+        """Set a live mid-match start's towers to the health measured at the hand-over second.
+
+        Returns True if the board changed (see _set_towers).
+        """
         store = self._store
         tw = getattr(store, "_towers_t", None)
         if tw is None:
@@ -1184,8 +1110,7 @@ class PoolEnv(G.GhostEnv):
         return self._set_towers(tw[m, :, sec])
 
     def _behind_table(self, live):
-        """(towers [matches, 6, seconds], [(match, seconds of the match)]) of the live store's
-        training matches that pass the spend range."""
+        """(towers [matches, 6, seconds], [(match, length in s)]) of the live store's training matches."""
         store, codes = self._live_codes(live)
         t = getattr(store, "_behind_t", None)
         if t is None:
@@ -1199,9 +1124,11 @@ class PoolEnv(G.GhostEnv):
         return t
 
     def _set_towers(self, fracs):
-        """Set the six towers (own King, left, right, then theirs) to shares of their
-        health. -> True if the board changed. A tower that is down stays down; the
-        King is never destroyed here."""
+        """Set the six towers (own King, left, right, then theirs) to shares of their health.
+
+        Returns True if the board changed. A tower that is down stays down; the King is never
+        destroyed here.
+        """
         game, changed = self.game, False
         for team in (0, 1):
             for sl in range(3):
@@ -1238,10 +1165,9 @@ class PoolEnv(G.GhostEnv):
         c = int(codes[rng.randrange(len(codes))])
         return c // 2, c % 2
 
-    # -- the opponent of one episode ---------------------------------------------------
     def _draw(self, rng):
         """The episode's opponent spec (JSON-able), from `rng` alone."""
-        if self._p_exploit > 0 and rng.random() < self._p_exploit:   # (no draw when off: old streams stand)
+        if self._p_exploit > 0 and rng.random() < self._p_exploit:   # no draw when off
             return self._draw_exploit(rng)
         spec = self._draw0(rng)
         if spec.get("lag"):
@@ -1250,21 +1176,21 @@ class PoolEnv(G.GhostEnv):
         ss = float(sw.get("share", 0.0))
         if (ss > 0 and spec.get("store") != "live" and spec["kind"] in sw.get("kinds", ("clone", "teacher"))
                 and not spec.get("bld") and int(spec.get("start_tick") or 0) == 0
-                and rng.random() < ss):                    # (no draw when the share is 0: old streams stand)
+                and rng.random() < ss):                    # no draw when the share is 0
             ev = self._swarm_events(self._pool["live"], sw)
             m, t = ev[rng.randrange(len(ev))]
             lo, hi = (float(x) for x in sw.get("lead", (0.5, 2.0)))
             if self._swarm_live_mid(spec, int(m), int(t + round(10.0 * (lo + (hi - lo) * rng.random())))):
-                return spec                                # (a swarm start is not also a behind start)
+                return spec                                # a swarm start is not also a behind start
         bh = self._pool.get("behind") or {}
         share = float(bh.get("share", 0.0))
         if (share > 0 and spec.get("store") != "live" and spec["kind"] in bh.get("kinds", ())
-                and rng.random() < share):                 # (no draw when the share is 0: old streams stand)
+                and rng.random() < share):                 # no draw when the share is 0
             tw, ms = self._behind_table(self._pool["live"])
             start = int(spec.get("start_tick") or 0)
             pi = float(bh.get("intact", 0.0))
             pairs = self._behind_intact(tw, ms, bh) if pi > 0 and start == 0 else None
-            if pairs and rng.random() < pi:                # (no draw when "intact" is 0: old streams stand)
+            if pairs and rng.random() < pi:                # no draw when "intact" is 0
                 m, sec = pairs[rng.randrange(len(pairs))]
             else:
                 m, n = ms[rng.randrange(len(ms))]
@@ -1277,13 +1203,12 @@ class PoolEnv(G.GhostEnv):
             spec["name"] = f"{spec['name']}+behind" if spec["name"] else "behind"
             pl = float(bh.get("live_mid", 0.0))
             if (pl > 0 and start == 0 and spec["kind"] in ("clone", "teacher") and not spec.get("bld")
-                    and rng.random() < pl):                # (no draw when "live_mid" is 0: old streams stand)
+                    and rng.random() < pl):                # no draw when "live_mid" is 0
                 self._behind_live_mid(spec, tw, int(m), int(sec))
         return spec
 
     def _behind_intact(self, tw, ms, bh):
-        """[(match, second)] of the behind table inside the window with at least one of our Princess
-        Towers down and both of theirs above 60 % (behind.intact)."""
+        """[(match, second)] inside the window with one of our Princess Towers down and both of theirs above 60 %."""
         lo, hi = (float(x) for x in bh.get("window", (0.33, 0.85)))
         key = (id(tw), lo, hi)
         c = getattr(self, "_behind_intact_c", None)
@@ -1298,8 +1223,7 @@ class PoolEnv(G.GhostEnv):
         return c[1]
 
     def _swarm_events(self, live, sw):
-        """[(match, engine tick)] of the opponent (human, side 1) swarm plays of the live store's training matches
-        (spend range) with both of our Princess Towers standing at that second (swarm starts)."""
+        """[(match, engine tick)] of side-1 swarm plays in the live store with both our Princess Towers up."""
         store, codes = self._live_codes(live)
         cards = frozenset(int(c) for c in sw.get("cards", SWARM_START_CARDS))
         key = (id(store), cards)
@@ -1316,9 +1240,11 @@ class PoolEnv(G.GhostEnv):
         return c[1]
 
     def _swarm_live_mid(self, spec, m, tick):
-        """swarm starts: spec -> a mid-match start at engine tick `tick` of live match `m` (human seat, side 1)
-        with the clone / teacher on that seat. -> False (spec unchanged) when the tick is outside the mid-match
-        start range, too close to the end, or our Princess Towers are not both standing then."""
+        """Turn `spec` into a swarm start at `tick` of live match `m`, the clone / teacher on the side-1 seat.
+
+        Returns False (spec unchanged) when the tick is outside the mid-match range, too close to
+        the end, or our Princess Towers are not both standing.
+        """
         store, _ = self._live_codes(self._pool["live"])
         tw, _ = self._behind_table(self._pool["live"])
         g = store.ghost(m, 1, self._subst)
@@ -1337,9 +1263,10 @@ class PoolEnv(G.GhostEnv):
         return True
 
     def _behind_live_mid(self, spec, tw, m, sec):
-        """behind.live_mid: turn a tick-0 behind spec into a mid-match start at second `sec` of live
-        match `m` (human seat, side 1) with the clone / teacher on that seat. Unchanged when the seat or
-        the second does not qualify."""
+        """behind.live_mid: turn a tick-0 behind spec into a mid-match start at second `sec` of match `m`.
+
+        The spec is unchanged when the seat or the second does not qualify.
+        """
         store, codes = self._live_codes(self._pool["live"])
         if 2 * m + 1 not in set(int(c) for c in codes):
             return
@@ -1385,7 +1312,7 @@ class PoolEnv(G.GhostEnv):
         kind = _weighted(rng, range(len(KIND_NAMES)), self._w)
         spec = {"kind": KIND_NAMES[kind], "ghost": None, "start_tick": 0, "deck": None,
                 "level": [11, 11], "ckpt": None, "name": "", "temp": 1.0, "rung": -1}
-        if kind == TEACHER and self._p_bld > 0 and rng.random() < self._p_bld:   # (no draw when off)
+        if kind == TEACHER and self._p_bld > 0 and rng.random() < self._p_bld:   # no draw when off
             return _bld().draw_spec(self, rng, spec)
         if kind in NEURAL:
             path, _, name = _weighted(rng, self._ck[kind], [c[1] for c in self._ck[kind]])
@@ -1396,21 +1323,22 @@ class PoolEnv(G.GhostEnv):
                     spec[k] = float(sec[k])
         if kind == TEACHER:
             spec["rung"] = int(_weighted(rng, *self._rungs))
-            if self._lag > 0 and rng.random() < self._lag:     # (no draw when the share is 0: old streams stand)
+            # A switch that is off makes no RNG draw, so existing seeds replay unchanged.
+            if self._lag > 0 and rng.random() < self._lag:
                 spec["lag"] = True
-            if self._build_p > 0:                              # (no draw: the stream stands)
+            if self._build_p > 0:
                 spec["build_answer"] = self._build_p
-            if self._build_reserve:                            # (no draw)
+            if self._build_reserve:
                 spec["build_reserve"] = True
-            if self._attack_bank > 0:                          # (no draw)
+            if self._attack_bank > 0:
                 spec["attack_bank"] = self._attack_bank
-            if self._swarm_bonus > 0:                          # (no draw)
+            if self._swarm_bonus > 0:
                 spec["swarm_bonus"] = self._swarm_bonus
-            if self._swarm_save > 0:                           # (no draw)
+            if self._swarm_save > 0:
                 spec["swarm_save"] = self._swarm_save
-            if self._stack_p > 0 and rng.random() < self._stack_p:    # (no draw when off: old streams stand)
+            if self._stack_p > 0 and rng.random() < self._stack_p:
                 spec["swarm_stack"] = True
-        if kind == CLONE and self._clone_build_p > 0:          # (no draw)
+        if kind == CLONE and self._clone_build_p > 0:
             spec["build_answer"] = self._clone_build_p
         if kind == SELF:
             spec["deck"] = [int(c) for c in self.ai_deck]
@@ -1438,10 +1366,9 @@ class PoolEnv(G.GhostEnv):
         else:
             sec = pool[KIND_NAMES[kind]]
             ms = float(sec.get("meta_share", 0.0))
-            if ms > 0 and rng.random() < ms:              # (no draw when the share is 0: old streams stand)
+            if ms > 0 and rng.random() < ms:              # no draw when the share is 0
                 spec["deck"] = self._meta_deck(rng)
                 spec["deck_src"] = "meta"
-                # the trainer's per-checkpoint table (by_ckpt) then has its own rows for these episodes
                 spec["name"] = f"{spec['name']}+meta" if spec["name"] else "meta"
                 return spec
             src = sec.get("decks", "ghost")
@@ -1471,8 +1398,8 @@ class PoolEnv(G.GhostEnv):
     def reset(self, seed=None, options=None):
         options = dict(options or {})
         if self._active is not None and "ghost" in options:
-            # GhostEnv's own fall-back (the re-simulated match ended before the
-            # hand-over tick): the same opponent from the first tick.
+            # GhostEnv's fall-back (the re-simulated match ended before the
+            # hand-over tick): the same opponent from tick 0.
             spec = dict(self._active, start_tick=int(options.get("start_tick") or 0), fallback=True)
             seed = self.episode_seed
         else:
@@ -1498,7 +1425,7 @@ class PoolEnv(G.GhostEnv):
         start = int(spec.get("start_tick") or 0)
         self.episode_seed, self.spec = seed, spec
         via_ghost = kind == GHOST or start > 0
-        # the store of this episode: GhostEnv's prefix and fall-back read self._store too
+        # GhostEnv's prefix and fall-back read self._store too
         self._store = (self._live_codes(self._pool["live"])[0] if spec.get("store") == "live"
                        else self._base_store)
         g = None
@@ -1524,7 +1451,7 @@ class PoolEnv(G.GhostEnv):
                 obs = self._refresh(seed, info)                # the first observation, read again
             if spec.get("towers") and self._set_towers(spec["towers"]):
                 obs = self._refresh(seed, info)
-            if self._driver == "teacher":                      # (not drawn by _draw; a hand-made spec)
+            if self._driver == "teacher":                      # only from a hand-made spec
                 t = self._util_teacher()
                 t.set_deck(deck)
                 t.rng = np.random.default_rng(seed + 1013)
@@ -1551,8 +1478,8 @@ class PoolEnv(G.GhostEnv):
                                self._stack_cfg if spec.get("swarm_stack") else None)
             self.teacher = self._lagged.begin(self._util) if spec.get("lag") else self._util
         elif self._driver == "net":
-            # clone.no_delay (2026-11-25, measurement option, default off): the clone seat's plays skip the
-            # act delay (it acts at its decision tick, as the humans it was cloned from); our seat keeps it.
+            # clone.no_delay (measurement option, default off): the clone seat's plays skip the act
+            # delay, as the humans it was cloned from; our seat keeps it.
             self._net.delayable = spec.get("exploiter") or not (kind == CLONE and self._clone_no_delay)
             self._net.begin(policy, deck, float(spec.get("temp", 1.0)), seed,
                             float(spec.get("when_temp", 1.0)), float(spec.get("when_bias", 0.0)))
@@ -1577,8 +1504,7 @@ class PoolEnv(G.GhostEnv):
         return obs, info
 
     def _reset_plain(self, seed, deck, level):
-        """A match from tick 0 without a recording: RewardEnv's reset with the
-        deck and level of this episode, then the convention's start elixir."""
+        """A match from tick 0 without a recording, with this episode's deck, level and start elixir."""
         self.ghost = self._s1 = self.own_script = self.human_prefix = None
         self.glog = self.guard = None
         self._guard_live = False
@@ -1603,7 +1529,6 @@ class PoolEnv(G.GhostEnv):
         if self._want_priv:
             info["priv"] = self.privileged()
 
-    # -- one decision step ---------------------------------------------------------
     def step(self, action, skip_frames=None):
         if self._driver == "stub":
             a = np.asarray(action["opp"], dtype=np.float32).reshape(-1)
@@ -1616,8 +1541,8 @@ class PoolEnv(G.GhostEnv):
     def _advance(self, action, k, delayed):
         if self._driver == "ghost":
             return super()._advance(action, k, delayed)
-        # A live driver (teacher / network) sits in self.teacher: RewardEnv's own
-        # stepping, which delays a `delayable` seat 1 like ours.
+        # A teacher or network in self.teacher: RewardEnv's own stepping, which
+        # delays a `delayable` seat 1 like ours.
         if delayed:
             out = RewardEnv._delayed_step(self, action, k)
         else:
@@ -1625,7 +1550,6 @@ class PoolEnv(G.GhostEnv):
         out[4]["ghost_ended"] = False
         return out
 
-    # -- privileged critic input -------------------------------------------------------
     def privileged(self):
         """float32 (PRIV_SIZE,): what the actor cannot see. Layout: PRIV."""
         game = self.game
@@ -1650,7 +1574,7 @@ class PoolEnv(G.GhostEnv):
 
 
 class _FourHzClock:
-    """Alternate 2/3 engine ticks. Historical opponents retain their 5-tick clock."""
+    """Alternate 2/3 engine ticks per step; opponents trained at 5 ticks keep their clock."""
 
     def reset(self, **kwargs):
         self._short_step = True
@@ -1691,7 +1615,7 @@ def make_pool_env(seed, pool=None, spec=None, act_delay=None, obs_noise=None, de
         if obs_noise is not None:
             cfg["obs_noise"] = obs_noise
         if decision_ticks is not None:
-            # Prefix replay and historical opponent timing use the original grid.
+            # Prefix replay and 5-tick opponents use the 5-tick grid.
             cfg["decision_ticks"] = 5 if decision_ticks == 2.5 else int(decision_ticks)
         cfg.update(extra)
         env_class = PoolEnv
@@ -1708,11 +1632,10 @@ def make_pool_env(seed, pool=None, spec=None, act_delay=None, obs_noise=None, de
     return _init
 
 
-# ----------------------------------------------- main-process inference ---
 class PoolOppDriver:
-    """Team 1's network actions for a vector of PoolEnvs built with
-    opp_inference="main": batched per (checkpoint, temperature) in the caller's
-    process, one LSTM state per env.
+    """Team 1's network actions for PoolEnvs built with opp_inference="main".
+
+    Batched per (checkpoint, temperature) in the caller's process, one LSTM state per env.
 
         drv = PoolOppDriver(n, our_deck)
         obs, infos = envs.reset(seed=...);  drv.observe(infos)

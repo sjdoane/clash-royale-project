@@ -2,7 +2,7 @@
 fallbacks are counted, the env is deterministic, a mid-match start hands over
 the re-simulated recorded state.
 
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m pytest training/tests -q
+    scripts/sim_env.sh .venv/bin/python -m pytest training/tests -q
 
 The first tests build their own recording and need no data; the others read the
 ghost cache (data/ghost/v1, built by training/ghost_data.py) and are skipped
@@ -65,7 +65,6 @@ def _val_ghosts(n, plain=True):
     return out
 
 
-# ------------------------------------------------------------ no data needed ---
 def test_script_plays_exactly_the_recording():
     g = _synthetic(PLAYS)
     game = G.new_game(C.deck_ids(), g.deck, 3)
@@ -153,7 +152,6 @@ def test_split_is_a_fixed_function_of_the_tag():
     assert G.tag_seed("a", 0) != G.tag_seed("a", 1)
 
 
-# ------------------------------------------------------------ recorded ghosts ---
 @needs_store
 def test_recorded_ghost_against_an_idle_policy():
     ghosts = _val_ghosts(5)
@@ -292,15 +290,14 @@ def test_mid_match_start_hands_over_the_recorded_state():
     assert checked >= 8
 
 
-# ------------------------------------------------------- the replay convention ---
 def test_the_convention_is_one_definition():
     cv = G.CONVENTION
     assert cv is G.CONVENTIONS["conv2"]
     assert cv._asdict() == {"name": "conv2", "timing": "clock0", "levels": False, "tower_troops": False,
                             "illegal": "wait", "max_wait": 10, "after_end": "truncate", "guard": False}
     assert (cv.offset20, cv.start_elixir) == (0, 6.0) == G.TIMINGS[G.DEFAULT_TIMING]
-    assert G.CONVENTIONS["clock0"][1:] == cv[1:]            # its first name, still selectable
-    bc = G.get_convention("bc")                             # the old builder's clock and forcing
+    assert G.CONVENTIONS["clock0"][1:] == cv[1:]            # an alias, still selectable
+    bc = G.get_convention("bc")                             # the BC builder's clock and forcing
     assert (bc.timing, bc.illegal, bc.offset20, bc.start_elixir) == ("bc", "force", 91, None)
     assert G.get_convention() is cv and G.get_convention(cv) is cv
     assert G.get_convention(illegal=None, levels=None) is cv            # None = not given
@@ -416,7 +413,7 @@ def test_new_game_takes_recorded_tower_troops():
     game = G.new_game(C.deck_ids(), C.deck_ids(), 3, tower0="cannoneer", tower1="tower-princess")
     cann = [float(game.get_tower_max_hp(0, s)) for s in range(3)]
     assert cann[1] != base[1]                                # a Cannoneer tower is not a Princess Tower
-    if G.HAS_LEVELS:        # gen-2: the default tower has a Tower Princess's health (not her first hit)
+    if G.HAS_LEVELS:        # levelled engine: the default tower has a Tower Princess's health (not her first hit)
         assert [float(game.get_tower_max_hp(1, s)) for s in range(3)] == base
 
 
@@ -468,7 +465,6 @@ def test_ghost_env_reads_the_convention():
         G.GhostEnv({"ghost": (g.m, g.side), "ghost_illegal": "sometimes"})
 
 
-# ------------------------------------------------------------- tower guard ---
 HOGS = [(10 + 150 * k, 15, 4, 18) for k in range(4)]      # unanswered, they take team 0's left Princess Tower
 ONE_HP = 1.0 / 3052                                       # the engine's tower health is a whole number
 
@@ -585,8 +581,8 @@ def test_guard_holds_a_king_that_really_fell_until_the_recorded_end():
 
 
 def test_guard_destroys_the_tower_a_pocket_play_proves_down():
-    # Team 1 plays a troop in team 0's left pocket at tick 300 (the test above
-    # this section: without a guard the tower stands and the play has to move).
+    # Team 1 plays a troop in team 0's left pocket at tick 300. Without a guard
+    # the tower stands and the play has to move.
     plays = [(300, 40, 4, 10)]
     game, gd, fid, sc, sides = _guarded(fth0=(1.0, 0.0, 1.0), plays1=plays, end=600, crowns0=(0, 1), until=299)
     (key, tick), = G.pocket_evidence(sides).items()
@@ -679,7 +675,6 @@ def test_replay_match_and_env_guard_only_on_request():
         env.reset(seed=1)
 
 
-# ------------------------------------- recorded human on team 0, public handles ---
 def _human_env(g, **cfg):
     """A GhostEnv with ghost `g` on team 1 and the human it really faced on team 0."""
     st = _store()

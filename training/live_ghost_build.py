@@ -1,45 +1,37 @@
-"""Recorded live sessions -> a ghost cache (same format as data/ghost/v1) of the opponents Sam played.
+"""Recorded live sessions -> a ghost cache (same format as data/ghost/v1) of the live opponents.
 
-    CR_ENGINE=$PWD/build/gen2_e/engine .venv/bin/python training/live_ghost_build.py [--out data/ghost/live1] [--report]
+    CR_ENGINE=<engine tree> .venv/bin/python training/live_ghost_build.py [--out data/ghost/live1] [--report]
 
 Sessions are listed in training/live_sessions.json: {"id", "run", "split": "train" | "val", "opp_from"?,
-"skip"?: [match numbers of this report that are left out]}.
-"run" is the directory under runs/live of the session as it was played (our plays are the decisions that chose
-a slot there); "opp_from" names a later no-tap replay of the same frames whose opponent-play read is used
-instead (a newer reader). The newest session is "val": it is the held-out set until the next session arrives.
+"skip"?: [match numbers left out]}. "run" is the session's directory under runs/live (our plays are the
+decisions that chose a slot there); "opp_from" names a later no-tap replay of the same frames whose
+opponent-play read is used instead.
 
 One match is one stretch of decisions without a gap over 3 s that was observed from its start (clock under
-10 s). A stretch that ends early (app left) is kept up to there; a stretch that starts mid-match is dropped.
+10 s). A stretch that ends early is kept up to there; a stretch that starts mid-match is dropped.
 
-The opponent's plays come from the offline re-read of the match (live_ppo/reread.py, one JSON per
-recorded match in runs/live/<run>/reread/) when there is one: every frame read again with what is known
-afterwards - the opponent's true deck with its forms (official battle log), the card cycle, the elixir
-budget and our own plays. The re-read of a stretch is the one whose frames overlap it. On two matches
-counted by hand it had 37 of 37 and 19 of 20 named plays right with no extra play (the live ledger: 32 kept
-of 39 read on the first). Plays it could only infer from the cycle ("implied", no position) and hero
+The opponent's plays come from the offline re-read of the match (one JSON per recorded match in
+runs/live/<run>/reread/) when there is one: every frame read again knowing the opponent's true deck (battle
+log), the card cycle, the elixir budget and our own plays. Plays it could only infer from the cycle and Hero
 ability taps are reported, not replayed.
 
-Without a re-read the plays come from the live reader's ledger (`opp_plays`), which is not ground truth. Cleaning:
-  1. the same card read twice within 3 s (two sources) counts once;
-  2. a card of OUR deck read on their side shortly after we played it, where our own card would be, is
-     ours (see ours());
-  3. the opponent's deck is the eight cards read most often (at most two Champions/Heroes); plays of any
-     other card are dropped; a deck short of eight is filled with cards that are never played.
+Without a re-read the plays come from the live reader's ledger (`opp_plays`), which is not ground truth:
+  1. the same card read twice within 3 s counts once;
+  2. a card of our deck read on their side shortly after we played it, where our card would be, is ours;
+  3. the opponent's deck is the eight cards read most often (at most two Champions/Heroes); plays of other
+     cards are dropped; a deck short of eight is filled with cards that are never played.
 The per-match report (meta.json "live", and --report) gives what was dropped and the elixir the kept plays
 cost against what the opponent can have had: far below 1 means missed plays, above 1 means false ones.
 
-Times: the reader dates a play on the on-screen clock (seconds from 3:00), which is the clock the policy is
-fed; engine tick = 10 x that (ghost timing "clock0"). Our own plays are dated 0.5 s after their decision
-frame by the readers (the card leaving the hand) and stored OWN_LAND_S later, when the unit lands.
+Times: the reader dates a play on the on-screen clock (seconds from 3:00), the clock the policy is fed;
+engine tick = 10 x that. Our own plays are dated 0.5 s after their decision frame by the readers (the card
+leaving the hand) and stored OWN_LAND_S later, when the unit lands.
 
-Tiles: the store keeps RoyaleAPI's 32 rows. Our own plays are the driver's decision tiles, which are engine
-rows (34): inv_row() takes them back. The opponent's plays are reader tiles, and those are already the 32
-visual rows with whole numbers at tile centres (video_dataset/detector/common.py ref_to_tile; stopwatches
-sit at 10.9 / 17.0 / 31.0 = deepest pocket row / their bridge row / their back row): they are rounded, not
-converted. (Until 2026-11-23 they went through inv_row() and int(): everything behind their bridge row
-landed 2-3 rows nearer the river.)
+Tiles: the store keeps RoyaleAPI's 32 rows. Our own plays are engine rows (34) and inv_row() takes them
+back. The opponent's plays are reader tiles, already the 32 visual rows with whole numbers at tile centres,
+so they are rounded, not converted.
 The split uses the store's own rule (ghost.is_val_tag, a hash of the tag): each tag gets a suffix chosen so
-the hash puts it in the split the session asks for, which keeps every existing tool (--split val) working.
+the hash puts it in the split the session asks for.
 """
 import argparse
 import collections
@@ -65,11 +57,9 @@ FILLERS = ("knight", "archers", "arrows", "zap", "bomber", "minions", "giant", "
 KING_MAX, PRINCESS_MAX = 4824.0, 3052.0          # level 11
 ACT_S = 0.5
 # From the card leaving the hand to the unit landing (its deploy stopwatch appearing), which is where the
-# engine starts the 1 s deploy and where the opponent's plays are dated. Measured 2026-11-23 on about 330 of
-# our own troop and building plays in three sessions: stopwatch first seen a median 1.65-1.72 s after the
-# decision frame (10th-90th percentile 1.58-1.84), so 1.2 s after the 0.5 s the readers already add. Spells
-# take the same shift: in the raw frames our Fireball first shows at our King Tower a median 1.74 s after the
-# decision frame (26 casts, 10th-90th percentile 1.64-1.88) and explodes 1.65 s later, the simulator's flight.
+# engine starts the 1 s deploy and where the opponent's plays are dated. Measured on our own recorded plays:
+# the stopwatch shows a median 1.7 s after the decision frame, 1.2 s after the 0.5 s the readers already add.
+# Spells take the same shift.
 OWN_LAND_S = 1.2
 OWN = ("own_king", "own_princess_left", "own_princess_right")
 OPP = ("opp_king", "opp_princess_left", "opp_princess_right")
@@ -126,7 +116,7 @@ REREAD_LAG_S = 0.32          # a perception row's t is its frame's wall time + t
 
 
 def load_rereads(run):
-    """The offline re-reads of a run (live_ppo/reread.py): [dict], each with "wall" = [first, last frame s]."""
+    """The offline re-reads of a run: [dict], each with "wall" = [first, last frame s]."""
     out = []
     for p in sorted(glob.glob(os.path.join(REPO, "runs", "live", run, "reread", "m*.json"))):
         out.append(json.load(open(p)))
@@ -399,7 +389,7 @@ def main():
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--sessions", default=SESSIONS)
     ap.add_argument("--report", action="store_true", help="print the per-match report, write nothing")
-    ap.add_argument("--no-reread", action="store_true", help="live reader ledger only (the store before 2026-11-23)")
+    ap.add_argument("--no-reread", action="store_true", help="live reader ledger only")
     a = ap.parse_args()
     start_elixir = float(G.TIMINGS[G.DEFAULT_TIMING][1] or 5.0)
     keys, kidx = [], {}
@@ -480,7 +470,7 @@ def main():
             M.append({"tag": tag, "result": (c[0] > c[1]) - (c[0] < c[1]), "duration": m["end_s"] + G.ROLL_S,
                       "deck": [[k(x) for x in OUR_ORDER], [k(x) for x in m["deck"]]], "fth": fth, "crowns": c,
                       "series": m["tower_series"]})
-            # (side, key, clock s, column, RoyaleAPI row): see "Tiles" in the module text
+            # (side, key, clock s, column, RoyaleAPI row): see "Tiles" in the module docstring
             pl = [(0, k(key), t + OWN_LAND_S, x, inv_row(y)) for t, key, x, y in m["own"]]
             pl += [(1, k(p["key"]), p["t"], col18(p["x"]), row32(p["y"])) for p in m["opp"]]
             plays.append(sorted(pl, key=lambda p: p[2]))

@@ -1,4 +1,4 @@
-"""The 2026 unit detector: per-frame board state from a recording frame.
+"""The unit detector: per-frame board state from a recording frame.
 
     from detector import UnitDetector
     det = UnitDetector()                       # data/det/runs/<run>/weights/best.pt + side.pt

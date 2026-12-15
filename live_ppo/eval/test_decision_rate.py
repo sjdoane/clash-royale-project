@@ -1,11 +1,7 @@
-"""live_ppo/decision_rate.py: the live loop's decision interval and its budget.
+"""Tests for live_ppo/decision_rate.py: the live loop's decision interval and its time budget.
 
-    .venv/bin/python -m pytest -q live_ppo/eval/test_decision_rate.py
-
-Gen 2 decides every 5 engine ticks (0.5 s); every checkpoint before it every 10.
-The driver reads the interval from the checkpoint's `decision_ticks` (or a flag)
-and the default stays 1 Hz. The budget is measured from recorded runs' own
-timing files; the two live runs are read where they are on disk.
+The driver reads the interval from the checkpoint's `decision_ticks` or a flag; the
+default is 1 Hz. The budget is measured from recorded runs' timing files.
 """
 from __future__ import annotations
 
@@ -22,17 +18,16 @@ import decision_rate as D  # noqa: E402
 RUNS = [REPO / "runs" / "live" / r for r in ("20261120-185026", "20261120-093139")]
 
 
-# ------------------------------------------------------------------ the rate
 def test_default_is_unchanged():
     assert D.decision_hz() == (1.0, "default")
     assert D.decision_hz(0.0, 0, None) == (1.0, "default")
-    assert D.decision_hz(0.0, 0, {}) == (1.0, "default")               # every checkpoint before gen 2
+    assert D.decision_hz(0.0, 0, {}) == (1.0, "default")               # checkpoint without the key
     assert D.decision_hz(0.0, 0, {"model": {}, "names": "all"}) == (1.0, "default")
     assert D.DEFAULT_HZ == 1.0 and D.ENGINE_TPS == 10.0
 
 
 def test_checkpoint_decision_ticks_sets_the_rate():
-    assert D.decision_hz(blob={"decision_ticks": 5}) == (2.0, "checkpoint decision_ticks")      # gen 2
+    assert D.decision_hz(blob={"decision_ticks": 5}) == (2.0, "checkpoint decision_ticks")      # NetV3 checkpoints
     assert D.decision_hz(blob={"decision_ticks": 10}) == (1.0, "checkpoint decision_ticks")
     assert D.decision_hz(blob={"decision_ticks": 5.0})[0] == 2.0
     assert D.decision_hz(blob={"decision_ticks": 4})[0] == 2.5
@@ -64,8 +59,7 @@ def test_a_checkpoint_that_is_not_a_dict_is_the_default():
 
 
 def test_driver_has_the_option_and_uses_this_function():
-    """driver.py is a script (it starts the loop on import), so its wiring is checked
-    in its text: the flag, the checkpoint read, and no second place that sets the rate."""
+    """driver.py starts the loop on import, so its wiring is checked in its source text."""
     src = (REPO / "live_ppo" / "driver.py").read_text()
     assert '"--decision-ticks", type=int, default=0' in src
     assert '"--decision-hz", type=float, default=0.0' in src
@@ -78,10 +72,8 @@ def test_gen2_checkpoints_carry_decision_ticks():
     assert '"decision_ticks"' in (REPO / "training" / "net_v3.py").read_text()
 
 
-# ------------------------------------------------------------------ the budget, on a made-up run
 def _run(tmp_path, gone_after=(0.47, 0.30)):
-    """Boards every 0.09 s (0.09 s to perceive), two plays; the card leaves its slot
-    on the board captured `gone_after` s after each decision."""
+    """A synthetic run: boards every 0.09 s, two plays, each card leaving its slot `gone_after` s after the decision."""
     ev, hand = [], ["hog", "log", "musk", "golem"]
     plays = [(1.0, 1, gone_after[0]), (3.0, 2, gone_after[1])]
     for i in range(60):
@@ -137,13 +129,12 @@ def test_report_names_the_numbers(tmp_path):
     assert "not yet visible at the next decision: 50% of 2" in text
 
 
-# ------------------------------------------------------------------ the two live runs
 @pytest.mark.skipif(not all((r / "latency.jsonl").exists() for r in RUNS), reason="runs/live is not on disk")
 def test_live_runs_have_room_for_2_hz():
-    """Measured (two live runs, 2026-11-20, 1 Hz): about 11 boards a second, a decision
-    costs milliseconds, the tap is finished ~0.1 s before a 2 Hz decision would come.
-    What 2 Hz does NOT have: the play is on a board the loop holds only ~0.47 s after
-    the decision, so the next decision often still sees the card in the hand."""
+    """Recorded 1 Hz runs leave time for 2 Hz decisions and taps.
+
+    At 2 Hz the next decision often still sees the played card in the hand, because
+    the board without it reaches the loop about 0.47 s after the decision."""
     b = D.budget(RUNS, hz=2.0)
     assert b["plays"] >= 70
     assert 85.0 <= b["period"]["p50"] <= 100.0 and b["boards_per_decision"] >= 5.0

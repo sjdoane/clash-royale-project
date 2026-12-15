@@ -1,25 +1,23 @@
 """PPO from the BC policy, minimal reward, real-deck opponents.
 
-    .venv/bin/python -m training.ppo_bc --run ppo_bc26 --init checkpoints/bc_hog26.pth \
-        --num-envs 20 [--start-rung 0] [--max-episodes 400000]
+    .venv/bin/python -m training.ppo_bc --run <run> --init <bc.pth> --num-envs 20
 
-The engine's own Phase1Trainer (engine/python_ai/trainers/train.py) runs the
-rollouts, GAE, the PPO update and the teacher curriculum; this subclass changes,
-from outside engine/:
+The engine's Phase1Trainer runs the rollouts, GAE, the PPO update and the
+teacher curriculum; this subclass changes:
 
   reward     training/reward.py: outcome +-1, PBRS tower term with Phi(terminal)=0,
              elixir-leak penalty (worst case 0.2 of a win). Engine shaping,
-             flawless-defense bonus and draw penalty are switched off.
-  opponents  every episode an opponent deck from the REAL sample
-             (data/decks/train_pool.json, training/opponents.py), piloted by the
-             UtilityTeacher at the current curriculum rung.
-  regularizers off: advisor coverage, placement coverage, deck coverage,
-             defensive scenarios. Entropy: FIXED small coefficients instead of
-             the adaptive controller (it would push placement entropy back up
-             and dissolve the human placements).
+             flawless-defense bonus and draw penalty are off.
+  opponents  every episode an opponent deck from the real sample
+             (training/opponents.py), piloted by the UtilityTeacher at the
+             current curriculum rung.
+  regularizers off: advisor, placement and deck coverage, defensive scenarios.
+             Entropy uses fixed small coefficients: the adaptive controller
+             would push placement entropy back up and dissolve the human
+             placements.
   BC anchor  * critic warm-up: the first --critic-warmup updates train only the
                value head (actor frozen), so the first policy gradients use a
-               critic fitted to THIS reward and opponent mix;
+               critic fitted to this reward and opponent mix;
              * KL(pi || pi_BC) on rollout states (card + placement-of-the-taken-
                card + ability), coefficient log-decaying --kl-start -> --kl-end
                over --anchor-decay episodes and held at --kl-end after;
@@ -35,7 +33,6 @@ Resumable: re-running the same command resumes from checkpoints/<run>.pth.
 import argparse
 import inspect
 import json
-import math
 import os
 import shutil
 import sys
@@ -69,7 +66,7 @@ def _parse():
     p.add_argument("--bc-batch", type=int, default=16, help="human matches per BC chunk")
     p.add_argument("--val-every", type=int, default=10, help="updates between held-out BC evals")
     p.add_argument("--save-every", type=int, default=200, help="episodes")
-    # FirstLight-Zero ports; every default is the old behaviour.
+    # FirstLight-Zero options; every default leaves them off.
     p.add_argument("--arch", default="v1", choices=("v1", "net_v2"),
                    help="net_v2: training/net_v2.NetV2 (cfg from --init's blob)")
     p.add_argument("--act-delay", default="",
@@ -104,7 +101,7 @@ def obs_noise_spec(args):
 
 ARGS = _parse() if __name__ == "__main__" else None
 
-# --- environment switches, BEFORE any engine import reads them -------------
+# Environment switches, set before any engine import reads them.
 if ARGS is not None:
     os.environ["CLASH_NUM_ENVS"] = str(ARGS.num_envs)
     os.environ["CLASH_GAMMA"] = str(ARGS.gamma)
@@ -146,11 +143,9 @@ def log_interp(a, b, frac):
     return float(a * (b / a) ** frac) if a > 0 and b > 0 else float(a + (b - a) * frac)
 
 
-# ---------------------------------------------------------------------------
 # PPOUpdater with one extra hook in the loss. The engine's update() source is
 # reused verbatim with a single injected line before `optimizer.zero_grad()`, so
-# every engine fix to update() is picked up; the anchor is asserted.
-# ---------------------------------------------------------------------------
+# engine changes to update() are picked up; the anchor is asserted.
 _ANCHOR = "                self.optimizer.zero_grad()\n                loss.backward()\n"
 
 
@@ -179,9 +174,6 @@ class AnchoredUpdater(ppo_mod.PPOUpdater):
         return self.owner.extra_loss(loss, loc)
 
 
-# ---------------------------------------------------------------------------
-# Env factory
-# ---------------------------------------------------------------------------
 def make_reward_env(seed, spec, pool, p_freq, act_delay=None, obs_noise=None):
     def _init():
         from training import common  # noqa: F401  (worker: sys.path, CLASH_DECK)
@@ -249,7 +241,6 @@ class BCPPOTrainer(train_mod.Phase1Trainer):
         train_mod.STAGE_CHECKPOINT_DIR = stage
         bt.HISTORICAL_CHECKPOINT_DIR = hist
 
-    # -- envs ---------------------------------------------------------------
     def build_envs(self):
         spec = {k: v for k, v in self.spec.as_dict().items() if k != "c_leak"}
         seeds = bt.worker_seeds(self.cfg.seed, self.cfg.num_envs)
@@ -267,7 +258,6 @@ class BCPPOTrainer(train_mod.Phase1Trainer):
     def on_finish(self):
         self.save_checkpoint()
 
-    # -- resume -------------------------------------------------------------
     def checkpoint_payload(self):
         d = super().checkpoint_payload()
         d["bcppo"] = {"n_updates": self.n_updates, "args": vars(self.args),
@@ -292,7 +282,6 @@ class BCPPOTrainer(train_mod.Phase1Trainer):
             self.n_updates = int((ck.get("bcppo") or {}).get("n_updates", 0))
         return full
 
-    # -- setup --------------------------------------------------------------
     def setup(self):
         super().setup()
         a = self.args
@@ -302,7 +291,6 @@ class BCPPOTrainer(train_mod.Phase1Trainer):
         if not self.full_resume and a.start_rung:
             self.curriculum.stage = int(a.start_rung)
             self.envs.call("set_teacher_stage", self.curriculum.teacher_stage)
-        # Frozen BC reference.
         self.bc_net = None
         if a.init:
             from training.net_v2 import load_any
@@ -327,7 +315,6 @@ class BCPPOTrainer(train_mod.Phase1Trainer):
               f"start rung {self.curriculum.stage}, updates so far {self.n_updates}, arch {a.arch}, "
               f"act_delay {parse_delay(a.act_delay)}", flush=True)
 
-    # -- schedules ------------------------------------------------------------
     def coefs(self):
         a = self.args
         f = self.episodes_completed / max(1.0, a.anchor_decay)
@@ -338,7 +325,6 @@ class BCPPOTrainer(train_mod.Phase1Trainer):
     def warming(self):
         return self.n_updates < self.args.critic_warmup
 
-    # -- BC reference over the rollout ------------------------------------------
     @torch.no_grad()
     def _bc_reference(self, batch):
         if self.bc_net is None:
@@ -393,7 +379,6 @@ class BCPPOTrainer(train_mod.Phase1Trainer):
                                          self._rng, self.device, self.bcdata.obs_dim):
                 yield item
 
-    # -- the injected loss term --------------------------------------------------
     def extra_loss(self, loss, loc):
         if self.warming():
             return 0.5 * loc["critic_loss"]
@@ -442,7 +427,6 @@ class BCPPOTrainer(train_mod.Phase1Trainer):
             self._bc_log.append(float(lbc.detach()))
         return loss + extra
 
-    # -- update ----------------------------------------------------------------
     def run_update(self):
         cfg, net = self.cfg, self.net
         batch = self.buffer.drain()
@@ -529,7 +513,7 @@ class BCPPOTrainer(train_mod.Phase1Trainer):
             rec["opp_n"] = n
         except Exception as e:  # noqa: BLE001
             rec["opp_err"] = str(e)[:100]
-        # Held-out human-data metrics of the CURRENT policy.
+        # Held-out human-data metrics of the current policy.
         if self.bcdata is not None and self.n_updates % self.args.val_every == 1:
             m = BC.evaluate(self.net, self.val_eps, self.device, self.bcdata.obs_dim, B=40,
                             loss_kw=dict(smooth=0.0, cell_smooth=0.0, w_noop=1.0,

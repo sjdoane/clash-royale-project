@@ -1,7 +1,7 @@
 """NetV3 (training/net_v3.py): the factorised action, the tail, the interface the
 PPO trainer / eval_ghost / live driver use, and checkpoint metadata.
 
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m pytest training/tests/test_net_v3.py -q
+    scripts/sim_env.sh .venv/bin/python -m pytest training/tests/test_net_v3.py -q
 """
 import copy
 import os
@@ -13,7 +13,7 @@ import torch
 from training import common as C  # noqa: F401  (sets CLASH_DECK first)
 from training import obs_compat as OC
 
-pytestmark = pytest.mark.skipif(not OC.IS_GEN2, reason="NetV3 reads the gen-2 observation")
+pytestmark = pytest.mark.skipif(not OC.IS_GEN2, reason="NetV3 reads the current engine's observation")
 if OC.IS_GEN2:
     from training import net_v3 as N3
     from training import obs_v2 as OV

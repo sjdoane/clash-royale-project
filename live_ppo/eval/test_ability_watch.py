@@ -1,7 +1,4 @@
-"""live_ppo/ability_watch.py: did the Hero ability press register, and the elixir owed to it.
-
-    .venv/bin/python -m pytest -q live_ppo/eval/test_ability_watch.py
-"""
+"""Tests for live_ppo/ability_watch.py: whether a Hero ability press registered, and the elixir it owes."""
 from __future__ import annotations
 
 import sys
@@ -35,13 +32,13 @@ def test_a_press_is_owed_from_the_issue_until_the_bar_shows_it():
     assert w.owed() == 0.0 and w.blocked() == ""
     pr = w.issue(1.0, cost=COST, frame=11, p=0.9, tap=(619, 996))
     assert pr.state == "open" and w.owed() == COST and w.blocked() == "a press is open"
-    w.frame(1.05, READY, 6.2)                 # boards before the tap ended change nothing
+    w.frame(1.05, READY, 6.2)                 # frames before the tap ended are not judged
     w.tap_done(1.2)
-    w.frame(1.15, READY, 6.3)                 # captured before the tap ended: not judged
+    w.frame(1.15, READY, 6.3)                 # captured before the tap ended
     assert pr.state == "open" and pr._after == 0
     w.frame(1.3, CHARGING, 5.0)               # the button left ready, the bar is on its way down
-    assert pr.state == "open" and abs(w.owed() - (COST - 1.3)) < 1e-9     # 6.3 -> 5.0 seen so far
-    w.frame(1.4, CHARGING, 3.4)               # 6.3 -> 3.4: the whole cost (within the slack)
+    assert pr.state == "open" and abs(w.owed() - (COST - 1.3)) < 1e-9     # 1.3 of the drop seen so far
+    w.frame(1.4, CHARGING, 3.4)               # the whole cost, within the slack
     assert pr.state == "confirmed" and pr.paid and w.owed() == 0.0
     assert w.used and w.blocked() == "used" and w.confirmed_spend() == COST
     assert pr.why == "the button left ready and the bar dropped"
@@ -116,8 +113,7 @@ def test_a_registered_press_clears_the_failure_count():
 
 
 def test_the_button_leaving_ready_without_a_bar_drop_is_failed_but_not_counted():
-    """The Musketeer died as the tap went out: the button vanishes, no elixir is
-    taken. Not the tap's fault, so it does not count toward turning taps off."""
+    """The button vanishing with no bar drop (the Hero died) fails the press without counting it toward disabling taps."""
     w = ready_watch(6.0)
     pr = w.issue(1.0, cost=COST)
     w.tap_done(1.1)

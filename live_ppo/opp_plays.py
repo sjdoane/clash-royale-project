@@ -1,38 +1,15 @@
-"""Opponent card plays from YOLO enemy-unit births, fed to the engine's own play
-recorder so the policy's opponent-cycle block is filled the way training fills it.
+"""Opponent card plays read from YOLO enemy-unit births and deploy stopwatches.
 
-Pipeline (all per perception frame):
+Each play is fed to a mirror `ClashRoyaleEnv` (`note_played_card(1, card)`), so the
+policy's opponent-cycle block uses the engine's own encoding, and to an
+OpponentElixirTracker for the opponent's elixir balance.
 
-1. Tracks. Enemy YOLO detections (side 1, not spells) are associated with live
-   tracks CLASS-AGNOSTICALLY (nearest within 2 + 1.5 tiles/s of gap, a different
-   class costs 1.5 tiles), so a body that YOLO flips between "elite-barbarian" and
-   "barbarian" stays one track. A track keeps a confidence-weighted class vote.
-   A lost track is revived by a detection of the same class within 12 s and
-   within walking distance (units walk behind towers and reappear).
-2. Births. A detection that joins no track starts one. It is a candidate play
-   when its second detection arrives within CONFIRM_S, it was born on the
-   opponent's half (YOLO tile y >= MIN_BIRTH_Y; y = 0 is our side), and, if the
-   class is also in OUR deck (YOLO marks our hog/skeletons side 1 once they
-   cross the river), it walks TOWARD us (y falls >= 1.5 tiles below the median
-   of its first three positions) before MOTION_S. Our own units walk away from us.
-3. Grouping. Candidate births within GROUP_S and GROUP_TILES of each other are
-   one play (Goblin Gang's six bodies, Elite Barbarians' two). The play is
-   emitted GROUP_S after its first birth; the card comes from the group's class
-   votes (`GROUP_CARDS` for mixed groups, else the top class), mapped by name to
-   the engine's card id.
-4. Feed. Each play goes to a mirror `ClashRoyaleEnv` via `set_current_tick` +
-   `note_played_card(1, card)`; the cycle block is read back off the engine
-   (`get_observation_for_team(0)[CYCLE_START:CYCLE_START+CYCLE_BLOCK_SIZE]`), so
-   the seen/recency encoding and its tau are the engine's, not a copy. Spend is
-   the sum of engine card costs; elixir balance is engine/perception's
-   OpponentElixirTracker (exact regen, negative-balance = a missed play).
-
-Spells are a separate path (live_ppo/opp_spells.py, `OppModel(..., spells=True)`):
-YOLO's side for a spell is unreliable (our own Log and Fireball read side 1 on
-most frames), so casts are attributed from motion and from what we could have
-cast. Their casts join the same mirror feed and spend; the bodies a spell drops
-(Barbarian Barrel's barbarian, ...) are rejected here through `body_zones`.
-Without it, a missed spell under-counts spend.
+Per frame: enemy detections (side 1, not spells) join tracks regardless of class, so
+a body YOLO flips between two classes stays one track. A new track is a candidate
+play when it is confirmed within CONFIRM_S on the opponent's half (tile y >=
+MIN_BIRTH_Y, y = 0 is our side); classes that are also in our deck must walk toward
+us first. Candidates close in time and space are grouped into one play. Spells are
+read in opp_spells.py and join the same feed.
 """
 from __future__ import annotations
 
@@ -50,7 +27,6 @@ for p in (REPO / "engine" / "perception", REPO / "engine" / "python_ai", REPO / 
 
 import clash_royale_env as E  # noqa: E402
 
-# ----------------------------------------------------------------- card names
 _SUFFIXES = ("-ev1", "-hero")
 # YOLO body class -> card name, where the body is not the card's name
 BODY_CARD = {"elite-barbarian": "Elite Barbarians", "spear-goblin": "Spear Goblins",
@@ -61,7 +37,7 @@ BODY_CARD = {"elite-barbarian": "Elite Barbarians", "spear-goblin": "Spear Gobli
              "zappy": "Zappies", "rascal-boy": "Rascals", "rascal-girl": "Rascals",
              # staged bodies: the deployed stage is the card, later stages are spawned
              "elixir-golem-big": "Elixir Golem", "phoenix-big": "Phoenix"}
-# Mixed groups -> one card
+# Mixed groups that are one card
 GROUP_CARDS = [({"goblin", "spear-goblin"}, "Goblin Gang"),
                ({"minion", "minion-horde"}, "Minion Horde")]
 # Bodies a card on the board spawns by itself (not a play), by spawner class.
@@ -76,9 +52,8 @@ SPAWNED_BY = {"bat": {"night-witch"}, "skeleton": {"witch", "tombstone", "gravey
 OWN_DECK_BODIES = {"skeleton", "musketeer", "cannon", "hog-rider", "ice-golem",
                    "ice-spirit"}
 # Cards told apart only by how many bodies drop at once: base class -> (bodies seen
-# together in one frame, card). Minions drop 3, Minion Horde 6; Skeletons 3,
-# Skeleton Army 15. YOLO rarely boxes every body, so the bar is above the small
-# card's count, not at the big one's.
+# together in one frame, card). YOLO rarely boxes every body, so the bar is just
+# above the small card's count.
 COUNT_CARDS = {"minion": (4, "Minion Horde"), "skeleton": (5, "Skeleton Army")}
 
 
@@ -97,7 +72,7 @@ def base_class(cls: str) -> str:
 
 
 def card_for_class(cls: str) -> int | None:
-    """YOLO class -> engine base card id (spells and champions included)."""
+    """Engine base card id for a YOLO class (spells and champions included)."""
     b = base_class(cls)
     name = BODY_CARD.get(b, b)
     cid = _BY_NAME.get(_norm(name))           # Knight is card 0: no `or` here
@@ -118,8 +93,8 @@ def card_cost(cid: int) -> float:
     return float(E.get_card_info(cid)["cost"])
 
 
-# Bodies a card puts on the board when it is deployed, where they are not its own
-# class (several cards share a body). Used when the deck is known (offline re-read).
+# Bodies a card puts on the board when they are not its own class (several cards
+# share a body). Used when the deck is known.
 MULTI_BODIES = {"Goblin Gang": {"goblin", "spear-goblin"}, "Skeleton Army": {"skeleton"},
                 "Minion Horde": {"minion"}, "Three Musketeers": {"musketeer"}}
 
@@ -146,10 +121,11 @@ def _all_base_classes():
 
 
 def deck_card(card, bodies, deck):
-    """The card of a known deck that a reading (card id, body classes) is: the
-    card itself when it is in the deck, else the one deck card those bodies
-    belong to (a `skeleton` birth is Skeleton Army when the deck has no
-    Skeletons), else the reading unchanged."""
+    """Map a reading (card id, body classes) onto a known deck.
+
+    Returns the card itself when it is in the deck, else the single deck card the
+    bodies belong to, else the reading unchanged.
+    """
     if card is None or card in deck:
         return card
     cl = {base_class(b) for b in bodies or ()}
@@ -157,7 +133,6 @@ def deck_card(card, bodies, deck):
     return hit[0] if len(hit) == 1 else card
 
 
-# ----------------------------------------------------------------- tracking
 @dataclass
 class Track:
     tid: int
@@ -216,21 +191,16 @@ class OppPlayDetector:
     GROUP_TILES = 4.5
     SPAWN_NEAR = 3.5
     FORM_MIN_FRAC = 0.5      # Evo/Hero only when its suffix holds most of the votes
-    # Evidence rule (2026-11-19, `evidence`): the form is voted by the boxes of the
-    # card's own class only. Before, every box in the group / at the watch voted,
-    # so an Evolution standing next to a drop made the dropped card "evolved" and
-    # base bodies next to an Evolution outvoted it (dev, detector B: 8 of 33 forms
-    # came from another class's boxes; of the 9 forms this rule adds, 5 show the
-    # purple / gold spawn flash, 4 are on a misread card; none seen wrong).
+    # With `evidence`, only boxes of the card's own class vote on its form, so an
+    # Evolution standing next to a drop does not make the dropped card evolved.
     FORM_OWN_CLASS = True
-    # Rule (e) `gang_bodies` of 2026-11-27 (OppModel, default off): a GROUP_CARDS card
-    # (Goblin Gang: 3 Goblins + 3 Spear Goblins) is named only when the group holds at
-    # least this many of its bodies; else the top class names the card (Spear Goblins,
-    # Goblins). 0 = off. Set by OppModel(gang_bodies=True) to OppModel.GANG_MIN.
+    # A GROUP_CARDS card is named only when the group holds at least this many of
+    # its bodies, else the top class names it. 0 = off; OppModel(gang_bodies=True)
+    # sets it to OppModel.GANG_MIN.
     gang_min = 0
 
     def __init__(self, evidence: bool = True):
-        self.evidence = evidence             # False: forms voted as before 2026-11-19
+        self.evidence = evidence             # False: every box in the group votes on the form
         self.tracks: list[Track] = []
         self.plays: list[Play] = []
         self._pending: list[list[Track]] = []
@@ -238,7 +208,6 @@ class OppPlayDetector:
         self.rejected: list[tuple] = []
         self.body_zones: list[tuple] = []    # (classes, x, y): set per frame by OppModel
 
-    # -- association
     def _associate(self, dets, t):
         live = [tr for tr in self.tracks if t - tr.last[0] <= self.GAP_S]
         pairs = []
@@ -273,8 +242,7 @@ class OppPlayDetector:
         return best[1] if best else None
 
     def update(self, dets, t) -> list[Play]:
-        """Feed one frame's YOLO dets (driver format) at time t; returns plays
-        emitted on this frame."""
+        """Feed one frame's YOLO dets (driver format) at time t; return the plays emitted."""
         dets = [dict(d, cls=base_class(d["cls"]), form=d["cls"][len(base_class(d["cls"])):])
                 for d in dets or []
                 if d["side"] == 1 and not is_spell_class(d["cls"])
@@ -294,11 +262,9 @@ class OppPlayDetector:
             tr.add(t, x, y, d["cls"], d["conf"], d["form"])
         self._judge(t)
         out = self._emit(t)
-        # forget long-dead tracks
         self.tracks = [tr for tr in self.tracks if t - tr.last[0] <= self.REACQ_S + 1]
         return out
 
-    # -- births
     def _spawned(self, tr):
         spawners = SPAWNED_BY.get(tr.cls)
         if not spawners:
@@ -338,10 +304,9 @@ class OppPlayDetector:
                 tr.state = "rejected"
                 self.rejected.append((bt, tr.cls, "spell body"))
                 continue
-            # A building never moves, so the motion test below can only reject
+            # A building never moves, so the motion test below would always reject
             # it; one standing past our last deployable row (OPP_HALF_Y) is not
-            # ours (short of a fallen tower's pocket). Opponent Cannons were all
-            # dropped here before.
+            # ours, short of a fallen tower's pocket.
             if tr.cls in OWN_DECK_BODIES and not (is_building_class(tr.cls) and by >= self.OPP_HALF_Y):
                 # spawn boxes wobble a tile or two: compare against the median of
                 # the first three positions
@@ -420,7 +385,7 @@ class OppPlayDetector:
                 v, f = max(special)
                 p.form_frac = v / max(1e-9, sum(forms.values()))
                 # a few Evo/Hero-suffixed boxes on a base card's bodies are YOLO
-                # noise (dev: 13 of 22 tagged plays had < half the votes)
+                # noise
                 if p.form_frac >= self.FORM_MIN_FRAC:
                     p.form = f
             for tr in g:
@@ -431,10 +396,8 @@ class OppPlayDetector:
         return out
 
 
-# ----------------------------------------------------------------- engine feed
 class OppCycleMirror:
-    """A ClashRoyaleEnv used only as the engine's play recorder: its opponent
-    cycle block (seen + recency, tau from the engine) is what the policy reads."""
+    """A ClashRoyaleEnv used only as a play recorder for the opponent-cycle block."""
 
     def __init__(self, deck):
         self.env = E.ClashRoyaleEnv(list(deck), list(deck), max_ticks=10 ** 6)
@@ -464,11 +427,11 @@ class OppCycleMirror:
 class OppModel:
     """Detector + engine mirror + elixir tracker, driven by match time."""
 
-    # watch <-> body join (detector tiles; YOLO's tile is the box bottom, a
-    # flyer's sits 2-3 rows from its deploy point)
+    # Watch-to-body join radius, detector tiles. YOLO's tile is the box bottom, so a
+    # flyer's sits 2-3 rows from its deploy point.
     WATCH_R = 3.5
-    # bodies show up to ~4 s after the watch (dev, vid_QD: 95th pct 4.0 s): heavy
-    # troops' deploy time, units deployed behind the King Tower walking out
+    # Bodies show up to about 4 s after the watch (heavy troops' deploy time, units
+    # deployed behind the King Tower walking out).
     WATCH_DT = 5.0           # s: a YOLO play this close in time to a watch is that play
     ID_WAIT = 5.0            # s after the watch: emit without a card if no body showed
     YOLO_ONLY_RECENT_S = 30.0
@@ -476,46 +439,38 @@ class OppModel:
     # Late identification: a `??` watch play (no body within ID_WAIT) takes the
     # card of a YOLO play born up to LATE_S after it and within walking reach
     # (WATCH_R + LATE_SPEED * dt), instead of that YOLO play being emitted as a
-    # second play. The card reaches the mirror / elixir when it is known.
+    # second play.
     LATE_S = 12.0
     LATE_SPEED = 1.0         # tiles/s: a Medium troop
-    # The red tower skin's crest passes the stopwatch tests (dev vid_QD: 38 silver
-    # "plays" at ref (130, 195) / (417, 195), never a white face). A watch there
-    # with no white sighting is the crest, not a play. Detector tiles; the columns
-    # are the engine's lanes.
+    # The red tower skin's crest passes the stopwatch tests. A watch there with no
+    # white sighting is the crest, not a play. Detector tiles; the columns are the
+    # engine's lanes.
     CREST_Y = 25.9
     CREST_R = 0.6
     CREST_WHITE = 0.05
-    # Other tower skins have their own such spot (dev vid_QD m6: 16 `??` at one
-    # pixel on the King Tower, red, never white). A watch with no white sighting
-    # within STATIC_PX of an earlier no-white watch of the same match is that
-    # spot again. (A real watch shows its white face first: 88% of dev labels.)
-    # Only for a partial gold ring (STATIC_RING): players do drop at one pixel twice.
+    # Other tower skins have their own such spot. A watch with no white sighting
+    # within STATIC_PX of an earlier no-white watch of the same match is that spot
+    # again. Applied only for a partial gold ring, since players do drop at one
+    # pixel twice.
     STATIC_PX = 5.0          # reference pixels (549x976)
-    STATIC_RING = 0.75       # the skin spots' gold ring is partial (dev: <= 0.71; the two
-                             # gold-labelled no-white plays at one bridge pixel: 0.77, 0.88)
-    # The opponent's deck has 8 cards. Legacy `deck_rule` (Round 2): once 8 cards
-    # are known at any confidence, a YOLO-only play of a 9th card is dropped.
-    # Superseded by `deck_prior` below (confirmed cards only, all play kinds);
-    # both default off: neutral on dev gold (8 cards are never confirmed there),
-    # and on dev silver the prior turned repeat plays of a real card (Miner x3,
-    # vid_QD m10) into `??` (runs/perception/report_sections/opp_round3.md).
+    STATIC_RING = 0.75       # skin spots have a partial gold ring; real plays score higher
+    # `deck_rule`: once 8 cards are known at any confidence, a YOLO-only play of a
+    # 9th card is dropped. `deck_prior` below is the stricter replacement. Both
+    # default off: the prior can turn repeat plays of a real card into `??`.
     DECK_SIZE = 8
     # A death bomb (Giant Skeleton's, Balloon's) draws its own fuse timer, which
-    # passes the stopwatch tests and fills red for the opponent's bomb (dev vid_QD
-    # m11: `??` plays on our half under a YOLO "bomb"). A watch that a bomb body
-    # sits on (any side; YOLO classes, not cards) is the fuse, not a play.
+    # passes the stopwatch tests. A watch that a bomb body sits on (any side) is
+    # the fuse, not a play.
     TIMER_BODIES = ("bomb",)
     BOMB_R = 2.0             # detector tiles
     BOMB_S = 1.5             # s: a bomb seen this long before the watch still counts
-    # Watch-local identity (`local_vote`, Round 3, tuned on dev rec_dry1 + vid_QD
-    # gold: card 24/32 -> 29/32): the card of a watch play is re-read at
-    # emit from the raw YOLO boxes (side 1) within VOTE_R tiles of the watch over
-    # its first VOTE_S seconds, confidence-weighted, independent of the tracker:
-    # a class already standing there in the PRE_S before the watch is not the
-    # new card; a body whose spawner is also voted (Spear Goblins at a Goblin Hut)
-    # is the spawner's; the body count picks Minion Horde / Skeleton Army
-    # (COUNT_CARDS). Needs VOTE_MIN of vote mass, else the tracker's card stands.
+    # Watch-local identity (`local_vote`): the card of a watch play is re-read at
+    # emit from the raw side-1 boxes within VOTE_R tiles of the watch over its
+    # first VOTE_S seconds, confidence-weighted, independent of the tracker. A
+    # class already standing there in the PRE_S before the watch is not the new
+    # card; a body whose spawner is also voted is the spawner's; the body count
+    # picks Minion Horde / Skeleton Army (COUNT_CARDS). Needs VOTE_MIN of vote
+    # mass, else the tracker's card stands.
     VOTE_S = 1.5
     VOTE_R = 4.0
     VOTE_MIN = 1.0
@@ -531,35 +486,26 @@ class OppModel:
     CONF_SHARE = 0.7
     CONF_PLAYS = 2
     # Evidence rules for a YOLO-only play (a birth no stopwatch accounts for),
-    # 2026-11-19, behind `evidence`. On dev all 15 such plays of detectors v2 + B
-    # were drawn: 1 real (a Hog Rider whose watch a banner hid, both detectors).
-    # REFOUND_S: a body of the same class was on the opponent's side this shortly
-    # before the birth -> it is that body found again or its spawner's next body
-    # (a Hero's dash, Royal Ghost reappearing, Furnace's Fire Spirits), not a card
-    # played: 8 of the 13 false ones, 0 of the 2 real. The tracker's own
-    # reacquisition window, without its distance limit (a dash covers 5 tiles in
-    # under a second).
+    # behind `evidence`; most such plays are false.
+    # REFOUND_S: a body of the same class on the opponent's side this shortly
+    # before the birth means the body was found again or its spawner made another
+    # (a Hero's dash, Royal Ghost reappearing, Furnace's Fire Spirits). It is the
+    # tracker's reacquisition window without its distance limit, since a dash
+    # covers 5 tiles in under a second.
     REFOUND_S = OppPlayDetector.REACQ_S
-    # YOLO_ONLY_CONFIRMED: the card must be CONFIRMED in their deck (two plays, or
-    # one strong watch vote; `_confirm`), not just named once: by mid-match
-    # `known` holds 9-12 "cards" of an 8-card deck, the extra ones misreads
-    # (7 of the 13 false ones were of a card named once, 0 of the 2 real).
+    # YOLO_ONLY_CONFIRMED: the card must be confirmed in their deck (`_confirm`),
+    # not just named once: by mid-match `known` holds more than 8 cards, the
+    # extra ones misreads.
     YOLO_ONLY_CONFIRMED = True
-    # Play-reader rules of 2026-11-27 (live session 20261127-010105, runs/live_1127/
-    # FACTS_minipekka_3m.md), each default off; live_ppo/eval/opp_rules_replay.py replays them.
-    # (a) `own_units`: a class of OUR deck (OWN_DECK_BODIES) whose boxes within VOTE_R of a
-    # watch, from PRE_S before it to the end of its vote, are ours (side 0) on at least as
-    # many frames as theirs (side 1) does not name that watch: our Hog / Musketeer / Ice
-    # Golem near the bridge read side 1 on a few frames and outvote the opponent's card
-    # (m6 Evo P.E.K.K.A. read as Musketeer: musketeer side 0 on 26 frames, side 1 on 2).
-    # The opponent's own Skeleton Army / Skeletons / Musketeer (mostly side 1) still count.
-    # (b) `badge_marks`: a watch first seen on our half (y < OPP_HALF_Y) whose spot an
-    # opponent unit on our half stood BADGE_DY0-BADGE_DY1 tiles below (box bottom; within
-    # BADGE_DX across) on a frame of the BADGE_S before it, and where no opponent body
-    # shows up on the spot (BADGE_NEW_DX across, BADGE_NEW_DY below to BADGE_NEW_DY1
-    # above) in the VOTE_S after it, is that unit's gold-framed level badge riding over its
-    # head (Hero Mini P.E.K.K.A., m2 87.4 / 89.4 s: nothing within 2.5 tiles below the mark),
-    # not a deploy (m5 167.4 s: real Bats over the opponent's Ram Rider, bats at +0.3 s).
+    # Optional play-reader rules (a)-(e), each default off.
+    # (a) `own_units`: a class of our deck (OWN_DECK_BODIES) whose boxes within VOTE_R
+    # of a watch, from PRE_S before it to the end of its vote, are side 0 on at least
+    # as many frames as side 1 does not name that watch. Our units near the bridge
+    # read side 1 on a few frames and would outvote the opponent's card.
+    # (b) `badge_marks`: a watch first seen on our half whose spot an opponent unit on
+    # our half stood BADGE_DY0-BADGE_DY1 tiles below (within BADGE_DX across) in the
+    # BADGE_S before it, and where no opponent body shows up on the spot in the VOTE_S
+    # after it, is that unit's gold-framed level badge, not a deploy.
     BADGE_S = 1.5
     BADGE_DX = 0.75
     BADGE_DY0 = 1.5
@@ -567,40 +513,28 @@ class OppModel:
     BADGE_NEW_DX = 1.5
     BADGE_NEW_DY0 = 1.0
     BADGE_NEW_DY1 = 2.5
-    # (c) `three_musk`: a Musketeer play on their half (y >= OPP_HALF_Y) with two or more
-    # `musketeer` bodies (one YOLO birth group, the tracks at a watch, one frame of the
-    # watch's vote), or a YOLO Musketeer birth there followed within THREE_MUSK_S by
-    # THREE_MUSK_N more simultaneous musketeer boxes within THREE_MUSK_R than stood there
-    # before it, is Three Musketeers. Such a YOLO birth needs no earlier sighting of the
-    # card (yolo_known / YOLO_ONLY_CONFIRMED); one that would be dropped for that waits up
-    # to THREE_MUSK_S for the other bodies. m4 46.55 s / 116.48 s: the 3M births read as
-    # one musketeer + bomber / princess / goblin, the 2nd and 3rd musketeer boxes came
-    # 2.2 s later; both were dropped as "card not seen at a watch".
+    # (c) `three_musk`: a Musketeer play on their half with two or more `musketeer`
+    # bodies, or a YOLO Musketeer birth there followed within THREE_MUSK_S by
+    # THREE_MUSK_N more simultaneous musketeer boxes within THREE_MUSK_R, is Three
+    # Musketeers. Such a birth needs no earlier sighting of the card; one that would
+    # be dropped for that waits up to THREE_MUSK_S for the other bodies, which often
+    # appear a couple of seconds after the first.
     THREE_MUSK_N = 2
     THREE_MUSK_S = 4.0
     THREE_MUSK_R = 6.0
     THREE_MUSK_DIRECT_CONF = 0.5
-    # (d) `rage`: a stopwatch with a YOLO `rage` box (any side: Rage is not in our deck)
-    # within RAGE_R tiles of it and RAGE_S seconds either side of it is the opponent's Rage
-    # cast, not a troop: every YOLO `rage` run of 20261127-010105 (9) sits on a stopwatch
-    # play, and by eye m2 63.11 "Dark Prince", m5 170.18 "Witch" and m6 101.73 "Elite
-    # Barbarians" are Rage circles over their troops. Without the stopwatch the class stays
-    # skipped (opp_spells.SKIP_CLASSES: our placement circle, the pink deploy zone). Named
-    # only when Rage may be in their deck (allowed(): a known deck, from the battle log or
-    # 8 confirmed cards, must hold it; m10 90.01 is a Rage-like circle with no Rage in the
-    # deck): else the watch is read as before. The watch waits RAGE_S for the circle.
-    # It needs RAGE_N `rage` boxes there (real Rage casts: 22-30 boxes within 3 tiles,
-    # median conf 0.90-0.93; m10's four `??` watches: 1-2 boxes), and no opponent
-    # Lumberjack within RAGE_R in the RAGE_LJ_S before the watch: that is his death Rage, not
-    # a card (m10 17.83/90.01/143.25/173.69, Lumberjack in their deck, last seen 0.3 s before
-    # each watch; their deck has no Rage card).
+    # (d) `rage`: a stopwatch with RAGE_N or more YOLO `rage` boxes (any side; Rage is
+    # not in our deck) within RAGE_R tiles and RAGE_S seconds of it is the opponent's
+    # Rage cast, not a troop. Without a stopwatch the class stays skipped
+    # (opp_spells.SKIP_CLASSES). Named only when Rage may be in their deck. A real cast
+    # shows many boxes, a Rage-like circle only one or two. An opponent Lumberjack
+    # there in the RAGE_LJ_S before the watch means his death Rage, not a card.
     RAGE_R = 3.0
     RAGE_S = 1.5
     RAGE_N = 5
     RAGE_LJ_S = 1.5
-    # (e) `gang_bodies`: Goblin Gang needs GANG_MIN of its bodies (one group, or one frame
-    # of a watch's vote): m6 13.24 "Goblin Gang" was three Spear Goblins, one box read
-    # `goblin` (eye/w_m6gg13.jpg). Goblin Gang drops 6, Spear Goblins 3, Goblins 4.
+    # (e) `gang_bodies`: Goblin Gang needs GANG_MIN of its bodies (one group, or one
+    # frame of a watch's vote). Goblin Gang drops 6, Spear Goblins 3, Goblins 4.
     GANG_MIN = 4
 
     def __init__(self, deck, spells: bool = False, state: bool = False, watch: bool = False,
@@ -623,14 +557,13 @@ class OppModel:
                 deck, skip=spell_skip, evidence=evidence if spell_evidence is None else spell_evidence,
                 own_casts=own_casts)
         self.elixir = OpponentElixirTracker()
-        # Opponent-state section (engine item 46): the engine's estimator, fed
-        # the same plays. Only with --opp-state, and only on an engine with 0012.
+        # Opponent-state section: the engine's estimator, fed the same plays.
         self.state = None
         if state:
             from opp_state import OppState  # noqa: PLC0415
             self.state = OppState(deck)
-        # Deploy stopwatches (live_ppo/opp_watch.py): time and tile of every
-        # troop / building play; the card comes from the bodies born at it.
+        # Deploy stopwatches (opp_watch.py) give the time and tile of every troop or
+        # building play; the card comes from the bodies born at it.
         self.watch = None
         if watch:
             from opp_watch import OppWatches  # noqa: PLC0415
@@ -638,20 +571,14 @@ class OppModel:
             self.watch, self._ref_to_tile = OppWatches(), ref_to_tile
         self.yolo_only = yolo_only      # keep YOLO births no watch accounts for
         self.late_id, self.crest, self.deck_rule, self.bomb = late_id, crest, deck_rule, bomb
-        # a YOLO-only play (no watch) must be a card already seen played: a watch
-        # hidden by a splash hides a card of the deck, while a lost-and-found body
-        # or a misread class is mostly a card never seen (dev vid_QD: 1 of 19
-        # YOLO-only troop plays matched a labelled play)
+        # A YOLO-only play (no watch) must be a card already seen played: a
+        # lost-and-found body or a misread class is mostly a card never seen.
         self.yolo_known = yolo_known
         self.deck_prior, self.local_vote = deck_prior, local_vote
-        # evidence rules of 2026-11-19 (spell casts: opp_spells.OppSpellDetector;
-        # forms: OppPlayDetector.FORM_OWN_CLASS; YOLO-only plays: REFOUND_S,
-        # YOLO_ONLY_CONFIRMED); False = the readers as they were before.
-        # `spell_evidence` switches the spell-cast rules alone (None: as `evidence`):
-        # on the held-out matches they halve detector B's false casts (28 -> 14 of
-        # them alone) at no lost cast, but cost detector v2 three real casts of 25
-        # and remove none of its three false ones.
-        # Measured by live_ppo/eval/opp_plays_ab.py.
+        # Evidence rules: spell casts (opp_spells.OppSpellDetector), forms
+        # (OppPlayDetector.FORM_OWN_CLASS) and YOLO-only plays (REFOUND_S,
+        # YOLO_ONLY_CONFIRMED). `spell_evidence` switches the spell-cast rules alone
+        # (None: follow `evidence`); their benefit depends on the detector weights.
         self.evidence = evidence
         self.own_units, self.badge_marks, self.three_musk = own_units, badge_marks, three_musk
         self._hist0: list[tuple] = []    # (t, [(cls, x, y)]) our OWN_DECK_BODIES boxes (own_units)
@@ -672,14 +599,11 @@ class OppModel:
         self._wdone: list[Play] = []    # watch plays emitted (YOLO duplicates are dropped)
         self._recent: list[Play] = []   # every play out in the last YOLO_ONLY_RECENT_S
         self.log: list[dict] = []
-        # Offline re-read (live_ppo/reread.py): the opponent's eight cards are known
-        # from the battle log, as base card ids. The deck prior then holds from the
-        # first second and every card of it counts as confirmed (a YOLO-only play of
-        # one needs no earlier sighting). A spell cast still needs its own evidence:
-        # a one-frame sprite of a spell that is in their deck is a glitch as often as
-        # anywhere (S1 match 1: single static "Fireball" and "Log" sightings, while
-        # every real Log there was seen 11-15 times); the re-read weighs those casts
-        # against the card cycle instead. None (live): nothing here changes.
+        # Offline re-read (reread.py): the opponent's eight base cards are known from
+        # the battle log. The deck prior then holds from the first second and every
+        # card counts as confirmed. A spell cast still needs its own evidence, since a
+        # one-frame spell sprite is often a glitch even when the spell is in their deck.
+        # None when live.
         self.known_deck = None
         if known_deck is not None:
             self.known_deck = [int(c) for c in known_deck]
@@ -687,7 +611,6 @@ class OppModel:
             self.confirmed = list(self.known_deck)
             self.known = {c: self.CONF_PLAYS for c in self.known_deck}
 
-    # -- watch fusion
     def _near(self, w, t, xy):
         return -1.0 <= t - w.t <= self.WATCH_DT and \
             float(np.hypot(xy[0] - w.xy[0], xy[1] - w.xy[1])) <= self.WATCH_R
@@ -713,8 +636,7 @@ class OppModel:
         return best[1] if best else None
 
     def _refound(self, p) -> bool:
-        """Was a body of the play's classes seen (side 1) in the REFOUND_S before
-        its birth?"""
+        """Was a body of the play's classes seen (side 1) in the REFOUND_S before its birth?"""
         cl = set(p.bodies)
         return any(p.t - self.REFOUND_S <= t < p.t - 1e-6 and any(d[0] in cl for d in dets)
                    for t, dets in self._hist)
@@ -723,7 +645,6 @@ class OppModel:
         return any(bt >= t0 - self.BOMB_S and np.hypot(bx - xy[0], by - xy[1]) <= self.BOMB_R
                    for bt, bx, by in self._bombs)
 
-    # -- rules of 2026-11-27 (default off)
     def _ours_near(self, w, t1) -> set:
         """(a) Classes of our deck seen within VOTE_R of watch w, from PRE_S (+0.25)
         before it to t1, on our side on at least as many frames as on theirs."""
@@ -774,15 +695,16 @@ class OppModel:
             sum(base_class(b) == "musketeer" for b in bodies or ()) >= self.THREE_MUSK_N
 
     def _musk_cand(self, p) -> bool:
-        """(c) A YOLO birth on their half (the 3M births read as musketeer + bomber, or
-        bomber alone, m4 116.48 s)."""
+        """(c) A YOLO birth on their half, whatever its class (3M births often misread)."""
         return self.three_musk and p.xy[1] >= OppPlayDetector.OPP_HALF_Y
 
     def _musk_seen(self, p, now) -> bool:
         """(c) On two frames within THREE_MUSK_S of birth p, THREE_MUSK_N more
         simultaneous musketeer boxes near it than in the 2 s before it.
-        The r6 class can provide the same evidence for a Three Musketeers birth.
-        Require corroboration because a single ordinary Musketeer can be mislabeled."""
+
+        A `three-musketeers` class box counts the same way, since a single Musketeer
+        can be mislabeled as one.
+        """
         if not self._musk_cand(p):
             return False
 
@@ -799,7 +721,6 @@ class OppModel:
         return corroborated("musketeer", 0.0) or (
             p.cls == "three-musketeers" and corroborated(p.cls, self.THREE_MUSK_DIRECT_CONF))
 
-    # -- deck-membership prior
     @property
     def deck(self) -> set | None:
         """The opponent's 8 cards once confirmed (deck_prior), else None."""
@@ -819,7 +740,6 @@ class OppModel:
         if strong or self.known.get(card, 0) >= self.CONF_PLAYS:
             self.confirmed.append(card)
 
-    # -- watch-local identity
     def _local_card(self, w, now, span):
         """(card, cls, form, form_frac, mass, share) from the raw boxes at a watch
         over its first `span` seconds, or None when they hold less than VOTE_MIN."""
@@ -967,12 +887,10 @@ class OppModel:
                 # (c) a 3M birth is new by its musketeer count, not lost-and-found
                 self.dropped.append((p.t, "yolo-only, class on the board just before", p.xy))
                 continue
-            # A birth with no watch: either a play whose watch was hidden (a
-            # spawn splash over it) or a body of a card already on the board
-            # that YOLO lost and found again. Keep it only if that card has not
-            # been played in the last YOLO_ONLY_RECENT_S, and only if it was born
-            # where the opponent can deploy (not on the bridges / river, where
-            # their units are found again on the way over).
+            # A birth with no watch: a play whose watch was hidden, or a body
+            # YOLO lost and found again. Keep it only if that card has not been
+            # played in the last YOLO_ONLY_RECENT_S and it was born where the
+            # opponent can deploy (not on the bridges or river).
             if self.yolo_only and p.xy[1] >= self.YOLO_ONLY_MIN_Y and not any(q.card == p.card and p.t - q.t <= self.YOLO_ONLY_RECENT_S
                                           for q in self._recent):
                 out.append(p)
@@ -1045,8 +963,10 @@ class OppModel:
         return {1: self._Phase.SINGLE, 2: self._Phase.DOUBLE}.get(int(round(m)), self._Phase.TRIPLE)
 
     def update(self, dets, match_s: float, frame=None, ws=None) -> list[Play]:
-        """One perception frame: YOLO dets, match time, and (with watch=True) the
-        BGR frame, or its `opp_watch.watches()` already computed as `ws`."""
+        """Process one perception frame.
+
+        With watch=True, pass the BGR `frame` or its `opp_watch.watches()` as `ws`.
+        """
         tick = self._s2t(max(0.0, match_s))
         if self.spells is not None:
             cast = self.spells.update(dets, match_s)
@@ -1122,9 +1042,9 @@ class OppModel:
                 e["xy"] = [round(float(v), 1) for v in p.xy]
         if tick >= self.elixir.last_tick:
             self.elixir.advance_to(tick, self._phase(tick))
-        # `??` plays identified late: the card goes to the mirror and the spend
-        # now (the recorder's clock only runs forward, so its recency is dated
-        # to this frame, at most LATE_S late); the play stops being unknown-cost.
+        # `??` plays identified late: the card goes to the mirror and the spend now.
+        # The recorder's clock only runs forward, so its recency is dated to this
+        # frame, at most LATE_S late.
         for w in self._late:
             self.known[w.card] = self.known.get(w.card, 0) + 1
             self._confirm(w.card)

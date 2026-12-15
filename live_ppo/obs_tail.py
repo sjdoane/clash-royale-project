@@ -1,50 +1,25 @@
-"""Live side of the observation v2 tail (training/obs_v2.py): the same 148
-floats the simulator appends, filled from the live readers.
+"""Live side of the observation v2 tail (training/obs_v2.py), filled from the live readers.
 
-    opponent plays   opp_plays.OppModel: every play it emitted (deploy stopwatch
-                     or YOLO birth: time, tile, card or `??`; spell casts from
-                     opp_spells) AND, with early=True, the stopwatches it is
-                     still holding back to identify (`_wpend`): those are in the
-                     tail from the frame the stopwatch is first seen, as "a card
-                     was played here" (known = 0), and get their card when the
-                     reader names it (about 1.6 s later, or never).
-    own plays        the hand reader (state_filter.HandCycle: a card left the
-                     hand), dated at the frame that showed it, with the tile of
-                     the placement the driver issued for that card
-                     (play_watch.PlayWatch) when there is one, else has_tile = 0.
-                     Without a HandCycle: PlayWatch placements whose card left
-                     its slot ("landed"), dated at the frame that showed that.
+    opponent plays   every play opp_plays.OppModel emitted (time, tile, card or `??`)
+                     and, with early=True, the stopwatches it is still identifying
+                     (`_wpend`), shown as "a card was played here" until named.
+    own plays        cards that left the hand (state_filter.HandCycle), dated at the
+                     frame that showed it, with the tile of the placement the driver
+                     issued (play_watch.PlayWatch) when there is one. Without a
+                     HandCycle, PlayWatch placements that landed.
     own next card    the hand reader's next-card slot.
-    spells in air    ours: from our own spell plays and the engine's flight time
-                     (clash_royale_env.spell_flight_ticks; zero on a gen-1 engine).
-                     theirs: a thrown spell (Goblin Barrel, Fireball, Giant
-                     Snowball) from the moment the reader knows which side of
-                     the board it will land on (opp_spells rule 6,
-                     spell_flight.py: Goblin Barrel 0.3-0.45 s after its first
-                     sighting, 64 of 65 throws within 0.6 s, none on the wrong
-                     side): the estimated landing tile and time to impact, both
-                     refreshed every frame until it lands. The same tile is
-                     the play's tile in OPP_PLAYS from then on (before that:
-                     card known, has_tile = 0). A thrown spell without an
-                     estimate (Rocket, Arrows; an evolved barrel whose sprite
-                     the detector loses) is never in OPP_SPELLS and gets its
-                     tile FLIGHT_MAX_S = 4 s after the cast, when the reader's
-                     point has settled where the spell came down (showing that
-                     point sooner showed the sprite's last sighting, up to 20
-                     tiles off).
+    spells in air    ours from our spell plays and the engine's flight time; theirs
+                     from the landing estimate of a thrown spell (opp_spells /
+                     spell_flight.py), refreshed every frame. A thrown spell without
+                     an estimate gets its tile FLIGHT_MAX_S after the cast, once the
+                     reader's point has settled where it came down.
 
-`names` says which opponent card names reach the policy:
-    "all"     every card the reader names. Measured on live match 2 (30 troop
-              plays; live_ppo/eval/tail_replay.py): 19 of the 25 troop plays it
-              found were named right, 6 wrong; 15 of 16 before the opponent
-              began stacking cards on one tile (135 s), 4 of 9 after.
-    "spells"  spell names only (6 of 6 Goblin Barrels right); troops and
-              buildings as unknown cards with their time and tile
-    "none"    no names at all (time and tile only)
+`names` says which opponent card names reach the policy: "all", "spells" (troops and
+buildings as unknown cards with time and tile), or "none". Troop names are less
+reliable than spell names, especially once the opponent stacks cards on one tile.
 
-No engine import at module load beyond what the caller passes in; the driver
-calls see_opp / see_own / set_next from its perception thread and build() from
-the decision thread (one lock).
+The driver calls see_opp / see_own / set_next from its perception thread and build()
+from the decision thread (one lock).
 """
 from __future__ import annotations
 
@@ -59,7 +34,7 @@ if str(REPO) not in sys.path:
 from training import obs_v2 as V  # noqa: E402  (numpy only; does not import training.common)
 
 # opp_spells.OppSpellDetector's thrown classes and launch zone (detector tiles);
-# live_ppo/eval/test_obs_tail.py checks they are still the reader's.
+# eval/test_obs_tail.py checks they match the reader's.
 FLYING = frozenset({"arrows", "giant-snowball", "rocket", "goblin-barrel", "fireball"})
 LAUNCH_XY = (8.5, 29.0)
 LAUNCH_R = 4.5
@@ -71,8 +46,8 @@ DET_COLS = 18
 
 
 def det_to_engine_row(r, mapping="tower"):
-    """live_ppo/tile_map.det_to_engine_row for one integer row (kept here so the
-    module loads without the live stack; equality is tested)."""
+    """tile_map.det_to_engine_row for one integer row, copied so the module loads
+    without the live stack (equality is tested)."""
     r = int(min(max(int(r), 0), DET_ROWS - 1))
     if mapping == "offset1":
         return r + 1
@@ -103,10 +78,9 @@ class LiveTail:
             self._own_k = 0             # HandCycle frame counter at the last see_own
             self.next_card = None
 
-    # -- feeds -------------------------------------------------------------------
     def see_opp(self, opp, new=(), now_s=None):
-        """After OppModel.update on a frame: `new` is what it returned (`now_s`,
-        the clock it was called with, is accepted for symmetry with see_own)."""
+        """Call after OppModel.update with what it returned; `now_s` is accepted for
+        symmetry with see_own."""
         with self._lock:
             self._pending = list(getattr(opp, "_wpend", ()) or ()) if self.early else []
             for p in new:
@@ -115,10 +89,12 @@ class LiveTail:
             del self._emitted[:-V.SimTracker.KEEP]
 
     def see_own(self, plays, card_id_of, now_s=None, hand=None):
-        """Once per frame. plays: play_watch.PlayWatch.plays (or objects with the
-        same fields: i, state, t, card, tile); card_id_of(name) -> engine card id
-        | None; now_s: the tail clock of this frame; hand: the
-        state_filter.HandCycle (hand, out_t), or None."""
+        """Call once per frame.
+
+        plays: play_watch.PlayWatch.plays (or objects with i, state, t, card, tile);
+        card_id_of(name): engine card id or None; now_s: the tail clock of this
+        frame; hand: the state_filter.HandCycle, or None.
+        """
         now = None if now_s is None else float(now_s)
         with self._lock:
             if hand is not None:
@@ -171,7 +147,6 @@ class LiveTail:
     def set_next(self, card_id):
         self.next_card = None if card_id is None else int(card_id)
 
-    # -- the tail ------------------------------------------------------------------
     def _opp_play(self, p, now_s=None):
         card = p.card
         spell = bool(getattr(p, "spell", False)) or (card is not None and self.bk.spell.get(int(card), False))

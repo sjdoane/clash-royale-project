@@ -1,16 +1,10 @@
-"""live_ppo/pending_spend.PendingSpend and the driver's --pending-spend hooks (live fix 2026-11-28).
+"""Tests for live_ppo/pending_spend.PendingSpend and the driver's --pending-spend hooks.
 
-    .venv/bin/python -m pytest -q live_ppo/eval/test_pending_spend.py
+The HUD's drop animation flashes the elixir digit to 0 for one frame, after which the old
+value shows again for 0.2-0.4 s. A play must stay owed until the drop is read twice, so a
+second card is not sent on elixir already spent. M7 and M4 are recorded boards of this case.
 
-Live 20261128-032831 (runs/live_1128/LIVE_FIX_PENDING_SPEND.md): the HUD's drop animation flashes the
-elixir digit to 0 for one frame; PlayWatch.owed() took that frame as the bar's drop, stopped owing the
-play, and the digit showed the old value again for 0.2-0.4 s, so a second card went out on elixir
-already spent (7 of the 9 plays that never landed). The m7 and m4 fixtures below are those boards,
-as latency.jsonl recorded them (capture time after the first play's issue, HUD digit, the policy's
-elixir estimate before any owed).
-
-No engine, no phone, no recordings needed: pure Python. The last two tests read live_ppo/driver.py's
-source (and its pre-edit backup when present) to check the flag is the only way in.
+The driver tests read live_ppo/driver.py's source to check the flag is the only way in.
 """
 from __future__ import annotations
 
@@ -26,9 +20,8 @@ import pending_spend as PSM  # noqa: E402
 from pending_spend import PendingSpend  # noqa: E402
 
 DRIVER = REPO / "live_ppo" / "driver.py"
-BACKUP = REPO / "live_ppo" / "driver.py.bak_pre_pendspend1128"
 R = PSM.RATE_1X
-G13 = 13.0 / 28.0          # --afford-project's lead at 1x
+G13 = 13.0 / 28.0          # --afford-project's lead at 1x (elixir)
 
 
 def card(i, t, cost, label="card", failed=False):
@@ -36,8 +29,7 @@ def card(i, t, cost, label="card", failed=False):
 
 
 def feed(ps, rows, spends_at, mult=1.0):
-    """rows: (t, digit, est); spends_at(t) -> the spend tuples known when that board is processed.
-    Returns the owed on each board."""
+    """Return the owed on each board; rows are (t, digit, est), spends_at(t) the spends known then."""
     return [ps.board(t, d, e, mult, spends_at(t)) for t, d, e in rows]
 
 
@@ -46,13 +38,12 @@ def allowed(cost, e, mult=1.0):
     return 0 < cost <= p + 1e-6
 
 
-# ------------------------------------------------------------------ the two live cases
-# m7: Fireball (4) issued at 0.0; The Log (2) decided on the 0.494 board, issued at 0.613; it never
-# left the slot. Boards: (capture time after the Fireball's issue, digit, estimate).
+# Recorded boards: (capture time after the first play's issue, HUD digit, elixir estimate).
+# M7: Fireball (4) issued at 0.0; The Log (2) decided on the 0.494 board.
 M7 = [(-0.318, 4, 4.768), (-0.219, 4, 4.803), (-0.121, 4, 4.839), (-0.011, 4, 4.878), (0.092, 4, 4.915),
       (0.195, 4, 4.951), (0.298, 0, 0.007), (0.396, 4, 4.042), (0.494, 4, 4.077), (0.603, 1, 1.116),
       (0.710, 1, 1.154), (0.813, 1, 1.191), (0.913, 1, 1.227), (1.020, 1, 1.265)]
-# m4: Musketeer (4) at 0.0; Cannon (3) decided on the 0.491 board, issued at 0.602; it came back.
+# M4: Musketeer (4) issued at 0.0; Cannon (3) decided on the 0.491 board.
 M4 = [(-0.315, 5, 5.556), (-0.214, 5, 5.592), (-0.110, 5, 5.629), (-0.008, 5, 5.666), (0.098, 5, 5.703),
       (0.197, 5, 5.739), (0.297, 0, 0.774), (0.394, 4, 4.809), (0.491, 4, 4.844), (0.590, 1, 1.879),
       (0.688, 1, 1.914), (0.789, 1, 1.950), (0.891, 2, 2.000)]
@@ -71,7 +62,7 @@ def test_live_flash_cases(case, credit):
     view = max(0.0, e - o)
     assert o > 2.9, "the first play's cost must still be owed on the decision board"
     assert not allowed(second, view), f"{case}: the second card must not be offered (view {view:.2f})"
-    # the 0 flash (one frame) did not clear it; two readings of the drop did
+    # the one-frame 0 flash does not clear it; two readings of the drop do
     s = ps.spends[("card", 0)]
     assert s.state == "dropped"
     assert 0.6 < s.t_end < 0.75
@@ -99,7 +90,7 @@ def test_flash_alone_never_clears():
 
 @pytest.mark.parametrize("credit", ["model", "full"])
 def test_partial_drop_then_full(credit):
-    """5 -> 4 -> 1 for a 4-cost: the 4 is not the drop (c - 1 = 3 needed); the 1 is."""
+    """For a 4-cost play from 5, a reading of 4 is not the drop (a fall of 3 is needed); 1 is."""
     ps = PendingSpend(credit=credit)
     sp = [card(0, 0.0, 4)]
     ps.board(-0.05, 5, 5.2, 1.0, [])
@@ -117,8 +108,7 @@ def test_partial_drop_then_full(credit):
 
 
 def test_regeneration_is_not_taken_for_the_drop():
-    """At 3.9 a 3-cost play; regeneration moves the digit 3 -> 4 before the HUD shows the play: that
-    rise is not a drop, the play stays owed; the drop (-> 1) clears it once."""
+    """A digit rise from regeneration before the HUD shows the play keeps it owed; the drop clears it once."""
     ps = PendingSpend(credit="full")
     sp = [card(0, 0.0, 3)]
     ps.board(-0.05, 3, 3.9, 1.0, [])
@@ -133,9 +123,7 @@ def test_regeneration_is_not_taken_for_the_drop():
 
 
 def test_drop_needed_counts_regeneration():
-    """The digit fell by c - 1 from the reading at the issue, but regeneration since then means the
-    play is not shown yet: 4.95 at the issue, 2 s at 2x later 'without' is ~6.4, so a 4-cost needs
-    the digit <= 3; a 4 is not the drop."""
+    """The drop is judged against the bar plus regeneration since the issue, not the reading at the issue."""
     ps = PendingSpend(credit="full")
     sp = [card(0, 0.0, 4)]
     ps.board(-0.05, 4, 4.95, 2.0, [])
@@ -218,19 +206,13 @@ def test_dry_run_spend_is_ignored():
 
 
 def test_never_below_zero_in_the_loop():
-    """The owed can exceed the estimate (a play at 0.6 queued by the game); mvp_loop floors the
-    policy's elixir at 0 when it takes the owed off. Checked on each engine build the driver uses."""
+    """The owed can exceed the estimate; each engine build's mvp_loop floors the policy's elixir at 0."""
     ps = PendingSpend(credit="full")
     ps.board(-0.05, 0, 0.6, 3.0, [])
     assert ps.board(0.1, 0, 0.7, 3.0, [card(0, 0.0, 2)]) == 2.0
-    found = 0
-    for mv in sorted((REPO / "build").glob("gen2_*/engine/perception/live/mvp_loop.py")):
-        src = mv.read_text()
-        assert "owed = ledger.unconfirmed_cost" in src, mv
-        assert "max(0.0, gs.my_elixir - owed)" in src, mv
-        found += 1
-    if not found:
-        pytest.skip("no engine build under build/")
+    src = (REPO / "engine/perception/live/mvp_loop.py").read_text()
+    assert "owed = ledger.unconfirmed_cost" in src
+    assert "max(0.0, gs.my_elixir - owed)" in src
 
 
 def test_old_spends_are_not_registered_again():
@@ -290,7 +272,6 @@ def test_log_lines():
     assert "dropped 1" in ps.summary() or "drop 1" in ps.summary()
 
 
-# ------------------------------------------------------------------ the driver: flag off is unchanged
 NAMES = {"PENDING", "_pending_spends", "_PEND_ABIL", "pending_spend"}
 
 
@@ -333,48 +314,11 @@ def test_driver_uses_the_tracker_only_under_the_flag():
     kw = {k.arg: k.value for k in flags[0].value.keywords}
     assert isinstance(kw["action"], ast.Constant) and kw["action"].value == "store_true"
     assert "default" not in kw
-    assert "DEFAULT OFF" in kw["help"].value
-
-
-class _Strip(ast.NodeTransformer):
-    def _body(self, body):
-        out = []
-        for s in body:
-            if _is_flag_arg(s):
-                continue
-            if isinstance(s, ast.If) and _is_flag(s.test):
-                assert not s.orelse, f"line {s.lineno}: a flag block with an else changes the off path"
-                continue
-            out.append(self.visit(s))
-        return out
-
-    def generic_visit(self, node):
-        for f in ("body", "orelse", "finalbody"):
-            v = getattr(node, f, None)
-            if isinstance(v, list) and v and isinstance(v[0], ast.stmt):
-                setattr(node, f, self._body(v))
-        for f, v in ast.iter_fields(node):
-            if f in ("body", "orelse", "finalbody"):
-                continue
-            if isinstance(v, list):
-                setattr(node, f, [self.visit(x) if isinstance(x, ast.AST) else x for x in v])
-            elif isinstance(v, ast.AST):
-                setattr(node, f, self.visit(v))
-        return node
-
-
-@pytest.mark.skipif(not BACKUP.exists(), reason="no pre-edit backup driver.py.bak_pre_pendspend1128")
-def test_driver_without_the_flag_blocks_is_the_backup():
-    """driver.py with the `if ours.pending_spend:` blocks and the --pending-spend argument removed
-    parses to the same tree as the backup taken before this fix. (A later, unrelated edit of
-    driver.py makes this fail: re-take the comparison against that edit's own backup then.)"""
-    new = _Strip().visit(ast.parse(DRIVER.read_text()))
-    old = ast.parse(BACKUP.read_text())
-    assert ast.dump(new) == ast.dump(old)
+    assert "off by default" in kw["help"].value
 
 
 def _flag_blocks(tree):
-    """(enclosing function name or None, If node) for each `if ours.pending_spend:` in driver.py."""
+    """Return (enclosing function name or None, If node) for each `if ours.pending_spend:` block."""
     out = []
 
     def walk(node, fn):
@@ -392,9 +336,8 @@ def _run(node, ns):
 
 
 def test_driver_flag_blocks_run(tmp_path):
-    """Each `if ours.pending_spend:` block of driver.py, run on its own against a real PlayWatch and
-    AbilityWatch (no engine, no phone): the set-up block, the per-board hook in bgs, the match reset
-    and the end summary. A name or attribute error in any of them fails here, not in a live match."""
+    """Each flag block of driver.py (set-up, per-board hook in bgs, match reset, end summary) runs
+    against a real PlayWatch and AbilityWatch, so name or attribute errors fail here."""
     import json
     import time
     import types

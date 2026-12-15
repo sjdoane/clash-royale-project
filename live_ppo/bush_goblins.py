@@ -1,37 +1,24 @@
-"""Bush Goblins: the goblins a Suspicious Bush lets out get the sim's Bush Goblin row (2026-11-27).
+"""Give the goblins a Suspicious Bush lets out the engine's Bush Goblin observation row.
 
-Why (runs/live_1127/ENCODER_COVERAGE.md, "Suspicious Bush verdict"; runs/sim_0091/REPORT.md):
-the detector has no Bush Goblin class. The popped goblins box as `goblin` / `spear-goblin`, so
-live encodes them with row 4 (Goblins: 202 HP, DPS .189, range .042, speed .16) or row 23
-(Spear Goblins: ranged, anti-air). The training engine draws them as body -30 of card 85 with
-its own row: on build/gen2_l with bushpop, type 0, 304 HP, DPS .305, range .067, speed .08
-(measured with body_rows.measure(PE, 85, -30, "full")). With bushboard / bushpop in training
-(gen2_l), live shows the walking Bush (stock row 85) and should show its goblins as training does.
+The detector has no Bush Goblin class: the popped goblins box as `goblin` or
+`spear-goblin` and would be encoded with the Goblins or Spear Goblins row. The engine
+draws them as body -30 of card 85 with its own row (measured by body_rows.measure).
 
-The rule, on the unit tracker's output (live_ppo/unit_tracker.py; needs --track-units):
-  pop     an opponent (side 1) `suspicious-bush` track at least MIN_AGE_S old that has not been
-          emitted for GONE_S. The pop is at the bush's last emitted time and tile.
-  cancel  the bush goes on: the same track is emitted again (a flicker), or another bush track
-          is emitted within NEAR_TILES of the pop on CONTINUE_FRAMES frames after it (the
-          tracker gave the walking bush a new id). The pop's marks are withdrawn.
-  mark    every opponent goblin / spear-goblin track that started within NEAR_TILES of the pop
-          and BEFORE_S before to AFTER_S after it, at most PER_POP per pop, the closest in time
-          first. A track's start is its birth (tracker age) when it was a goblin track from its
-          first emission, else the frame its class turned goblin. A marked track keeps the mark
-          while it lives.
+The rule, on the unit tracker's output (needs --track-units):
+  pop     an opponent `suspicious-bush` track at least MIN_AGE_S old that has not been
+          emitted for GONE_S; the pop is at the bush's last emitted time and tile.
+  cancel  the same track is emitted again, or another bush track is emitted within
+          NEAR_TILES of the pop on CONTINUE_FRAMES frames after it (the tracker gave the
+          walking bush a new id). The pop's marks are withdrawn.
+  mark    opponent goblin tracks that started within NEAR_TILES of the pop and from
+          BEFORE_S before to AFTER_S after it, at most PER_POP per pop, closest in time
+          first. The tracker can split two goblins into several tracks, so the cap
+          counts tracks. A marked track keeps the mark while it lives.
 
-Measured on the tracker's output for the 4 recorded pops (20261124-094533 526 s, 20261125-010327
-252 s and 299 s, 20261127-010105 m11 1687 s and 1737 s; live_ppo/eval/test_bush_goblins.py):
-the goblins' tracks start 1.3 s before to 1.2 s after the bush's last emission, 0.4-1.7 tiles
-from it, and the tracker splits the two goblins into 2-4 tracks (lost and re-found tracks get
-new ids, so the cap counts tracks, not goblins). The goblin boxes that appear on a bush as it is
-played (0.1-0.5 s after its birth, 20261125-010327 243 s / 293 s, 20261127-010105 1679 s) and the
-single-box false bushes (20261123-101008; 20261127-010105 1788 s) are never marked.
-
-The driver names a marked unit `bush-goblin` (UnitObservation.unit_name; card_sim_id stays 4 /
-23, so perception logs keep the detector's card) and remap() points it at ROW_ID just before
-encoding. Driver: --bush-goblins auto|on|off (auto = on for a checkpoint whose training run had
-bushpop, live_ppo/engine_pick.py). Off, or with no bush on the board, every unit encodes as before.
+The driver names a marked unit `bush-goblin` (card_sim_id stays the detector's, so logs
+keep it) and remap() points it at ROW_ID just before encoding. Driver flag:
+--bush-goblins auto|on|off (auto: on when the checkpoint's training run had bush pops,
+per engine_pick.py). Tested in eval/test_bush_goblins.py.
 """
 from __future__ import annotations
 

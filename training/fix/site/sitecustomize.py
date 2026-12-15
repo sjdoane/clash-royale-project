@@ -1,21 +1,23 @@
-"""Process-wide pocket switches, so spawn workers (AsyncVectorEnv, bc_train noise pool) get the same
-patch as the main process. Active only when this folder is on PYTHONPATH AND a switch is set:
+"""Process-wide training switches, so spawn workers (AsyncVectorEnv, bc_train noise pool) get the same
+patches as the main process. Active only when this folder is on PYTHONPATH and a switch is set:
 
   CR_POCKET_MASK=1     after python_ai.models.net is imported, pocket_mask.install(): every NetV3 /
-                       MicroRoyaleNet in the process (policy, anchor, clone opponent, self-play
-                       snapshots) opens the dead enemy lane's pocket. Meant for nets whose imitation
-                       data had the pocket labels (a fresh run from the rebuilt checkpoint).
+                       MicroRoyaleNet in the process opens the dead enemy lane's pocket. Only for nets
+                       whose imitation data had the pocket labels.
   CR_POCKET_TEACHER=1  after python_ai.opponents.teacher is imported, UtilityTeacher._cells_for also
-                       offers pocket cells of the dead lane's half: two for a bridge-crossing win condition
-                       (Hog type), one for a plain troop with no threat to answer.
-     CR_POCKET_TEACHER_TILES=people (default, ruling 3b-8): the cells are drawn (teacher rng, distinct) from
-                       people's pocket cells by card kind (teacher_tiles/people_cells.json: 46 % of people's
-                       pocket troops go to the king-side centre cell (8,22) mirrored);
-     CR_POCKET_TEACHER_TILES=centre: the first, priced version (column 4, rows 22/18 win condition, 20 troop). The teacher still filters every candidate with the engine's
-                       is_valid_placement and scores it by simulation, so a closed pocket is never played.
+                       offers pocket cells of the dead lane's half: two for a bridge-crossing win condition,
+                       one for a plain troop with no threat to answer.
+     CR_POCKET_TEACHER_TILES=people (default): the cells are drawn (teacher rng, distinct) from people's
+                       pocket cells by card kind (teacher_tiles/people_cells.json);
+     CR_POCKET_TEACHER_TILES=centre: fixed cells (column 4, rows 22/18 win condition, 20 troop).
+                       The teacher still filters every candidate with is_valid_placement and scores it by
+                       simulation, so a closed pocket is never played.
+  CR_AFFORD_LEAD=1     projected-affordability mask on every net and landing retry in the act delay
+                       (afford_lead.py); CR_AFFORD_COUNT=<dir> runs the landing diagnostic only.
+  CR_IMIT_FIX=a,b,c,d  imitation label fixes (inflight, badkeep, afford, badwhat as 0/1) in the PPO
+                       cloning pull, patched as imit_launch.py / imit_launch_bw.py do in imitation.
 
-With neither set (or this folder not on PYTHONPATH) nothing is imported or patched.
-Python's own sitecustomize lookup: the venv has none (checked 2026-11-26), so this shadows nothing.
+With no switch set (or this folder not on PYTHONPATH) nothing is imported or patched.
 """
 import os
 import sys
@@ -101,9 +103,6 @@ if _MASK:
 if _TEACH:
     _HOOKS["python_ai.opponents.teacher"] = _after_teacher
 
-# Projected affordability (afford_lead.py, AFFORD_RULE.txt; added 2026-11-26, backup sitecustomize.py.bak_pre_afford):
-#   CR_AFFORD_LEAD=1 -> P-rule mask on every net + landing retry in the act delay; CR_AFFORD_COUNT=<dir> -> landing
-#   diagnostic only. Neither set: nothing below runs and _HOOKS is exactly as above.
 _AFF = os.environ.get("CR_AFFORD_LEAD", "0") == "1"
 _AFFC = bool(os.environ.get("CR_AFFORD_COUNT", ""))
 
@@ -126,15 +125,10 @@ if _AFF:
 if _AFF or _AFFC:
     _chain("training.reward", lambda mod: _afford().patch_reward(mod))
 
-# Imitation label fixes in the PPO cloning pull (added 2026-11-26 pm, backup sitecustomize.py.bak_pre_imitfix):
-#   CR_IMIT_FIX="inflight,badkeep,afford,badwhat" as four 0/1 digits, e.g. 1,1,0,0, set by run_g2_pocket_fresh.sh from
-#   the init's imit_fix.json / imit_badwhat.json. After training.bc_train is imported, bc_train.build_targets (the
-#   label rule ppo_pool's BT.Targets calls), BCLoader.to_batch (in-flight view) and, with badwhat, forward_losses are
-#   patched exactly as training/fix/imit_launch.py / imit_launch_bw.py did in the imitation run.
-#   The net's affordability mask is NOT touched here (CR_AFFORD_LEAD's hook owns it; afford=1 needs CR_AFFORD_LEAD=1).
-#   Unset: nothing below runs.
+# CR_IMIT_FIX patches bc_train.build_targets (the label rule ppo_pool's Targets calls), BCLoader.to_batch
+# (in-flight view) and, with badwhat, forward_losses. The net's affordability mask belongs to CR_AFFORD_LEAD.
 _IMITFIX = os.environ.get("CR_IMIT_FIX", "")
-_IMIT_BUILD = _FIX                # training/fix (imit_launch.py, imit_launch_bw.py)
+_IMIT_BUILD = _FIX                # holds imit_launch.py, imit_launch_bw.py
 IMITFIX_STATE = {}
 
 

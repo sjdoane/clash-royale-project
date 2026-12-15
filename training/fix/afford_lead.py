@@ -1,46 +1,43 @@
-"""Projected affordability (runs/imit_timing_1126/AFFORD_RULE.txt, the single source) - sim side, as a site hook.
-DEFAULT OFF; nothing here is imported unless training/fix/site is on PYTHONPATH AND a switch is set.
+"""Projected affordability on the sim side, installed by the site hook (training/fix/site).
+Nothing here is imported unless that folder is on PYTHONPATH and a switch is set.
 
-CR_AFFORD_LEAD=1  (the rule; AFFORD_RULE.txt sections 1 and 3)
-  a. Mask: MicroRoyaleNet.affordability_mask (engine net.py:704, inherited by NetV3) becomes
+CR_AFFORD_LEAD=1
+  a. Mask: MicroRoyaleNet.affordability_mask (inherited by NetV3) becomes
        playable(slot) = cost > 0 and cost <= P + 1e-6,   P = min(E_view + G, 10) if E_view > 0 else 0,
-       E_view = obs[S] * 10 (the elixir AFTER the in-flight view), G = (1/28) * (obs[EXTRA+9] * 3) * 13.
-     Process-wide (policy, anchor, self-play snapshots, rollout AND update see the same mask), except a network seat
-     whose plays skip the act delay (pool_env _NetTeacher with delayable False, i.e. clone.no_delay): it plays at
-     its decision tick, no regen window, so it keeps today's mask (otherwise the engine would silently drop it).
-  b. Landing: ActuationDelay.pop_due keeps a due entry whose cost exceeds the seat's TRUE bar pending and retries it
-     every tick (the real game queues a release that is slightly short), up to WAIT_MAX = 13 ticks after its due tick,
-     then gives it up. A card that left the hand takes today's path (dropped, act_dropped). While waiting the card is
-     still in flight (slot masked, cost owed in inflight_obs). Counted per episode: info act_afford_wait (entries that
-     waited), act_afford_wait_ticks, act_afford_gaveup.
-  c. Guard: an env stepping with the hook on must have an act delay with lo >= 13 (DMIN); otherwise RuntimeError.
-  The scripted teacher and ghost replays do not use the net mask and are unchanged.
+       E_view = obs[S] * 10 (the elixir after the in-flight view), G = (1/28) * (obs[EXTRA+9] * 3) * 13.
+     Process-wide, so rollout and update see the same mask, except a network seat whose plays skip the act
+     delay (pool_env _NetTeacher with delayable False): it plays at its decision tick with no regen window,
+     so it keeps the plain mask (otherwise the engine would silently drop its plays).
+  b. Landing: ActuationDelay.pop_due keeps a due entry whose cost exceeds the seat's true bar pending and
+     retries it every tick (the real game queues a release that is slightly short), up to WAIT_MAX ticks after
+     its due tick, then gives it up. A card that left the hand is dropped as before. While waiting the card is
+     still in flight. Per-episode info: act_afford_wait, act_afford_wait_ticks, act_afford_gaveup.
+  c. Guard: an env stepping with the hook on must have an act delay with lo >= DMIN, else RuntimeError.
+  The scripted teacher and ghost replays do not use the net mask.
 
-CR_AFFORD_COUNT=<dir>  (diagnostic, independent of CR_AFFORD_LEAD) - for every delayed landing, whether the engine
-  really played it (team's elixir_spent rose by the cost) and, if not, why: short (true bar < cost, with the
-  shortfall), placement (is_valid_placement false), other (e.g. post-cycle slot cooldown). <dir>/<pid>.json.
+CR_AFFORD_COUNT=<dir>  diagnostic, independent of CR_AFFORD_LEAD: for every delayed landing, whether the engine
+  played it (the team's elixir_spent rose by the cost) and, if not, why: short (true bar < cost), placement
+  (is_valid_placement false), other (e.g. slot cooldown). Writes <dir>/<pid>.json.
 """
 import atexit
 import json
 import os
 
-REGEN = 1.0 / 28.0      # AFFORD_RULE 1 (corrected 10:4x): gen2_j GameManager.h:251 ELIXIR_REGEN_RATE = 1/28 per tick at 1x;
-                        # NOT tactics.ELIXIR_REGEN_RATE (old 0.035). Same constant on every side.
-DMIN = 13               # ticks, low end of act_delay 13,15,1 (a constant)
-WAIT_MAX = 13           # AFFORD_RULE 3b
+REGEN = 1.0 / 28.0      # engine GameManager ELIXIR_REGEN_RATE: elixir per tick at 1x (not tactics.ELIXIR_REGEN_RATE)
+DMIN = 13               # ticks, low end of the act delay
+WAIT_MAX = 13           # ticks a short landing may wait
 ON = os.environ.get("CR_AFFORD_LEAD", "0") == "1"
 COUNT_DIR = os.environ.get("CR_AFFORD_COUNT", "")
 
 _ORIG = {}
-_SEAT_OFF = [0]         # > 0 while a no-delay network seat decides (its mask stays today's)
+_SEAT_OFF = [0]         # > 0 while a no-delay network seat decides (it keeps the plain mask)
 _SEAT = ["main"]        # CR_AFFORD_COUNT diagnostic: which seat is calling the mask (pool_env kind, else main)
 
 
-# ---------------------------------------------------------------- a. mask
 def _current_layout(net):
-    """Only a net on this engine's observation layout (its own EXTRA offset == C.EXTRA) is projected. A gen-1 league
-    net behind obs_compat.Gen1Policy (185 card ids, EXTRA 13597) sees an adapted observation where C.EXTRA + 9 is not
-    the phase; it was never trained with the rule, so it keeps today's mask (found in rehearsal reh3_afford)."""
+    """Only a net on this engine's observation layout (its own EXTRA offset == C.EXTRA) is projected. An older
+    league net behind obs_compat.Gen1Policy sees an adapted observation where C.EXTRA + 9 is not the phase, so it
+    keeps the plain mask."""
     from training import common as C
     try:
         n = getattr(net, "num_card_ids", None)
@@ -92,7 +89,7 @@ def uninstall_mask():
 
 
 def patch_pool_env(mod):
-    """A network seat that skips the delay keeps today's mask while it decides."""
+    """A network seat that skips the delay keeps the plain mask while it decides."""
     T = mod._NetTeacher
     if getattr(T, "_afford_patched", False):
         return
@@ -117,7 +114,6 @@ def patch_pool_env(mod):
     T._afford_patched = True
 
 
-# ---------------------------------------------------------------- b. landing + counting
 _CNT = {"land": {}, "ok": {}, "short": {}, "short_sum": {}, "placement": {}, "other": {},
         "wait": 0, "wait_ticks": 0, "gaveup": 0, "wait_ok": 0,
         "mask_proj": {}, "mask_kept": {}, "mask_widened": {}, "mask_narrowed": {}, "elixir_min": None, "steps": 0}
@@ -167,7 +163,7 @@ def patch_reward(mod):
             return e
         e = q[0]
         first = self.__dict__.setdefault("_afford_first", {})
-        if e[1] not in env._hand(team):                 # left the hand: today's drop path (caller counts it)
+        if e[1] not in env._hand(team):                 # left the hand: the normal drop path (caller counts it)
             first.pop((team, e[1]), None)
             return q.pop(0)
         cost, bar = _cost(e[1]), float(env.game.get_elixir_for_team(team))

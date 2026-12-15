@@ -3,7 +3,7 @@ replays to the same simulation, the mirrored copy is the mirrored recording,
 validation matches never reach a training shard, the loader serves what the
 generator wrote, any deck works, and a changed observation length is refused.
 
-    CR_ENGINE=build/gen2/engine PYTHONDONTWRITEBYTECODE=1 \
+    scripts/sim_env.sh \
         .venv/bin/python -m pytest training/tests/test_replay_bc.py -q -p no:cacheprovider
 
 Everything here reads the ghost cache (data/ghost/v1) and is skipped without it.
@@ -81,7 +81,6 @@ def _key(ep):
     return int(ep["m"]), int(ep["side"]), int(ep["mirrored"])
 
 
-# ------------------------------------------------------------ round trip ---
 def test_stored_actions_replay_to_the_same_simulation(built, store, cv):
     """Applying the STORED label of every row (slot, tile, ability, at the stored
     tick) with the other seat replayed again reproduces every stored
@@ -120,7 +119,6 @@ def test_simulation_is_deterministic(built, store, cv):
             assert np.array_equal(a["ep"][n], b["ep"][n]), n
 
 
-# ---------------------------------------------------------------- mirror ---
 def test_mirrored_match_is_the_exact_mirror(built, store, cv):
     """The mirrored copy is the same recording with every play of BOTH seats at
     column 17 - col (same tick, card, row, deck, seed, levels), re-simulated;
@@ -192,7 +190,6 @@ def test_mirrored_placement_is_legal_where_the_original_is(built, store, cv):
     assert n > 0
 
 
-# ------------------------------------------------------- validation split ---
 def test_no_validation_match_in_a_training_shard(built, store, tmp_path):
     root, ds, man = built
     seen = {"train": set(), "val": set()}
@@ -224,7 +221,6 @@ def test_no_validation_match_in_a_training_shard(built, store, tmp_path):
                    for n in os.listdir(os.path.join(bad_root, "shards")))
 
 
-# ----------------------------------------------------------------- loader ---
 def test_loader_returns_the_rows_the_generator_wrote(built, store, cv):
     """Every row a fresh simulation produces comes out of the loader once, with
     the same dense observation and the same labels."""
@@ -262,7 +258,7 @@ def test_labels_are_consistent(built, cv):
     for s, ep, sl in _episodes(ds):
         r = s.rows[sl]
         t = r["tick"].astype(int)
-        assert t[0] == 0 and not (r["flags"] & D.F_T0).any() and ds.info["t0_hand"]   # tick 0 is a normal row now
+        assert t[0] == 0 and not (r["flags"] & D.F_T0).any() and ds.info["t0_hand"]   # tick 0 is a normal row
         assert (np.diff(t) > 0).all() and np.array_equal(r["skip"][:-1], np.diff(t))
         assert set(range(0, int(t[-1]) + 1, grid)) <= set(t.tolist())           # the wait grid has no holes
         assert ((r["kind"] & D.K_GRID) != 0).tolist() == (t % grid == 0).tolist()
@@ -296,7 +292,6 @@ def test_labels_are_consistent(built, cv):
         assert abil > 0
 
 
-# ------------------------------------------------------------- any deck ---
 def test_a_deck_that_is_not_ours_works_end_to_end(built, store, cv):
     root, ds, man = built
     ours, hog = sorted(C.deck_ids()), sorted(R.HOG)
@@ -329,7 +324,6 @@ def test_a_deck_that_is_not_ours_works_end_to_end(built, store, cv):
         assert sorted(int(c) for c in ep["deck"]) != hog
 
 
-# ----------------------------------------------------- observation length ---
 def test_observation_length_comes_from_the_wrapper(built, store, cv):
     root, ds, man = built
     code = int(man["code"][0])
@@ -374,7 +368,6 @@ def test_observation_length_mismatch_fails_loudly(built, store, cv, tmp_path):
         R.build(old, procs=1, log=QUIET)
 
 
-# ------------------------------------------------------ resume / staleness ---
 def test_build_resumes_and_refuses_stale_data(built, tmp_path):
     root, ds, man = built
     cp = str(tmp_path / "copy")
@@ -414,7 +407,6 @@ def test_recheck_tells_current_from_stale_data(built, tmp_path):
     assert not r["current"] and r["differing_fields"].get("faithful") == r["episodes"]
 
 
-# ------------------------------------------------------------- convention ---
 def test_convention_is_ghosts(cv):
     assert cv == dict(G.CONVENTION._asdict())
     assert R.convention(illegal=None, timing=None) == cv
@@ -428,7 +420,6 @@ def test_convention_is_ghosts(cv):
     assert {"training/ghost.py", "training/reward.py", "training/replay_bc.py"} <= set(fp["files"])
 
 
-# ------------------------------------------------------------------- plan ---
 def test_plan(store, tables):
     man, info = R.plan(store, 3000, seed=0, floor=2, tables=tables)
     code = man["code"].astype(np.int64)
@@ -469,7 +460,6 @@ def test_plan(store, tables):
     assert len(nohog) == 500 and i2["hog_sides"] == 0 and i2["floor_sides"] == 0
 
 
-# ------------------------------------- gen-2: tower guard, 5-tick grid, READY ---
 @pytest.fixture(scope="module")
 def cvg():
     return R.convention("conv2g")
@@ -494,7 +484,7 @@ def test_guard_is_part_of_the_convention_and_off_in_the_default(cv, cvg):
     assert {k: v for k, v in cvg.items() if k not in ("name", "guard")} == \
            {k: v for k, v in cv.items() if k not in ("name", "guard")}
     assert R.convention(guard=True)["guard"] is True and R.convention(guard=True)["name"] != cv["name"]
-    assert R.full_convention({k: v for k, v in cv.items() if k != "guard"}) == cv     # a dataset older than the field
+    assert R.full_convention({k: v for k, v in cv.items() if k != "guard"}) == cv     # a dataset without the field
     assert R.fingerprint(cv, 10) != R.fingerprint(cvg, 10) != R.fingerprint(cvg, 5)
 
 
@@ -508,8 +498,8 @@ def test_unguarded_dataset_has_no_guard_in_it(built):
 
 
 def test_first_row_shows_the_recorded_hand(built, store, cv):
-    """The tick-0 row is observed AFTER the recorded opening hand is installed
-    (it used to be flagged F_T0 and dropped: the wrapper's own deal was in it)."""
+    """The tick-0 row is observed after the recorded opening hand is installed,
+    so it is served as a normal row (not flagged F_T0)."""
     root, ds, man = built
     for s, ep, sl in _episodes(ds, mirrored=False):
         r0 = s.rows[sl][0]
@@ -521,7 +511,7 @@ def test_first_row_shows_the_recorded_hand(built, store, cv):
         assert np.array_equal(s.dense(sl.start)[0], obs)
         assert env.ghost_script.team == 1 and env.guard is None
     n = sum(len(b.slot) for b in ds.loader(batch_size=512, flt=D.RowFilter(split=None, fn=lambda c: c["tick"] == 0)))
-    assert n == len(_episodes(ds))                                   # served by the default filter now
+    assert n == len(_episodes(ds))                                   # served by the default filter
 
 
 def test_guarded_dataset_rows_and_episode_records(built_g, store, cvg):

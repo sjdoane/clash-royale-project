@@ -1,9 +1,8 @@
 """The simulator environment of the final PPO run, built by the trainer's own functions.
 
-Copy of build_env() from the run's analysis tool (swarm_sim.py, which copied behind_probe3.build_env): it parses the
-trainer's argv (ARGV_FILE, set by the caller), applies a pool override, and returns one training.pool_env PoolEnv with
-the run's reward, observation noise, act delay and sim-to-real settings. Used by evals/panel/panel.py and demo/.
-Run it under scripts/sim_env.sh (engine, CR_P0088 switches and site hooks of the run).
+Parses the trainer's argv (ARGV_FILE, set by the caller), applies a pool override, and returns one
+training.pool_env PoolEnv with the run's reward, observation noise, act delay and sim-to-real settings.
+Used by evals/panel/panel.py and demo/. Run under scripts/sim_env.sh, which sets the engine switches.
 """
 import json
 import os
@@ -23,7 +22,7 @@ def _deep(a, b):
 
 
 def build_env(seed, pool_json, self_ckpt):
-    """(env, a, dt): one PoolEnv made by the trainer's own functions (copy of behind_probe3.build_env, own argv)."""
+    """Return (env, parsed trainer args, decision ticks) for one PoolEnv."""
     import torch
     from training import ppo_pool as PP
     from training import ghost as G

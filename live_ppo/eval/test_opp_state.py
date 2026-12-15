@@ -1,12 +1,10 @@
-"""live_ppo/opp_state.py against the engine's own section (patch 0012).
+"""Tests that live_ppo/opp_state.py builds the same opponent-state section as the engine.
 
-    OPP_ENGINE=/tmp/os_engine/python_ai .venv/bin/python -m pytest -q live_ppo/eval/test_opp_state.py
+    OPP_ENGINE=<engine>/python_ai .venv/bin/python -m pytest -q live_ppo/eval/test_opp_state.py
 
-- Fed the engine's delivered reports for team 0 (the reports ClashEnv's
-  simulated detector produced), OppState's opponent part (elixir, ability,
-  evolution blocks) equals the env's section exactly.
-- Own evolution charge from our own plays equals the env's own-evo features.
-- identify(): -ev1 votes -> Evolution id reported evolved, -hero -> Hero id.
+Fed the engine's simulated-detector reports, OppState's opponent blocks match the env's
+section; own evolution charge and own ability fields match too. identify() maps -ev1 votes
+to the evolved id and -hero to the Hero id.
 """
 from __future__ import annotations
 
@@ -23,7 +21,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [p for p in (os.environ.get("OPP_ENGINE"),) if p] + [str(REPO / "live_ppo")]
 E = pytest.importorskip("clash_royale_env")
 if not hasattr(E, "OpponentStateEstimator"):
-    pytest.skip("engine without patch 0012", allow_module_level=True)
+    pytest.skip("engine without OpponentStateEstimator", allow_module_level=True)
 import opp_state as S  # noqa: E402
 
 C = E.ClashRoyaleEnv
@@ -94,10 +92,9 @@ def _own_ability(vec):
 
 
 def test_own_ability_fields_from_the_button_equal_the_env():
-    """The simulator's four own-ability fields through a Hero Musketeer's life,
-    and OppState's when the driver hands it the button reading the game would
-    show in that state: (on screen, ready) = (isChampionDeployed,
-    isChampionAbilityReady)."""
+    """Own-ability fields from the button reading match the simulator through a Hero's life.
+
+    The button reading (on screen, ready) corresponds to (isChampionDeployed, isChampionAbilityReady)."""
     env = C(DECK, DECK, 3600)
     env.seed(1)
     env.reset()

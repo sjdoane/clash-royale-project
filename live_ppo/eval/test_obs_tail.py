@@ -1,14 +1,10 @@
-"""live_ppo/obs_tail.py: the live side of the observation v2 tail.
+"""Tests for live_ppo/obs_tail.py, the live side of the observation v2 tail.
 
-    .venv/bin/python -m pytest -q live_ppo/eval/test_obs_tail.py
+Covers the constants copied from the readers, the reader fields the tail uses, and what
+the tail shows for each kind of reader event. The byte-level comparison with the
+simulator's tail is in training/tests/test_obs_v2.py.
 
-The byte-for-byte comparison with the simulator's tail is
-training/tests/test_obs_v2.py (test_golden_...). Here: the constants copied
-from the readers are still the readers', the readers still have the fields the
-tail reads, and what the tail shows for each kind of reader event.
-
-    CR_TAIL_REPLAY=1 ... also replays recorded live match 2
-    and checks the measured numbers the noise model was set from (about 20 s).
+CR_TAIL_REPLAY=1 also replays a recorded match and checks the numbers the noise model uses.
 """
 from __future__ import annotations
 
@@ -75,9 +71,6 @@ class Hand:
             self.out_t[played] = self.k
 
 
-# ---------------------------------------------------------------------------
-# what is copied from the readers
-# ---------------------------------------------------------------------------
 def test_constants_are_the_readers():
     assert LT.FLYING == S.OppSpellDetector.FLYING
     assert LT.LAUNCH_XY == S.OppSpellDetector.LAUNCH_XY and LT.LAUNCH_R == S.OppSpellDetector.LAUNCH_R
@@ -113,9 +106,6 @@ def test_thrown_classes_are_spells_in_the_engine():
         assert cid is not None and BK.spell[BK.face.get(cid, cid)], cls
 
 
-# ---------------------------------------------------------------------------
-# the opponent's plays
-# ---------------------------------------------------------------------------
 def test_empty_tail_is_only_the_present_flag():
     t = LT.LiveTail(E).build(12.0)
     assert t.shape == (V.TAIL_SIZE,) and t.dtype == np.float32
@@ -127,7 +117,7 @@ def test_a_stopwatch_is_an_unknown_card_until_the_reader_names_it():
     w = opp(None, 9, 24, 10.0, cls="?")
     live.see_opp(reader([w]), [], 10.1)
     assert shown(live.build(10.2), "opp", 10.2) == [(None, 9, 26, 0.2)]      # det row 24 -> engine 26
-    w.card, w.cls = KNIGHT, "knight"                                         # named in place, 1.6 s later
+    w.card, w.cls = KNIGHT, "knight"                                         # named in place later
     live.see_opp(reader(), [w], 11.7)
     assert shown(live.build(11.8), "opp", 11.8) == [(BK.face.get(KNIGHT, KNIGHT), 9, 26, 1.8)]
     # the same object emitted again is one play
@@ -200,9 +190,8 @@ def _estimate(x, y, t_impact, side="right"):
 
 
 def test_a_thrown_spell_with_a_flight_estimate_is_in_the_air_at_its_target():
-    """opp_spells sets Play.land (spell_flight.Estimate) once the side is known: the
-    tail then shows the spell in OPP_SPELLS with the estimated tile and time to
-    impact, and the play entry gets the same tile."""
+    """Once Play.land is set, the spell shows in OPP_SPELLS with the estimated tile and
+    time to impact, and the play entry gets the same tile."""
     live = LT.LiveTail(E)
     b = opp(BARREL, 8.6, 28.7, 20.0, "goblin-barrel", "spell")
     live.see_opp(reader(), [b], 20.1)
@@ -280,9 +269,6 @@ def test_only_the_newest_plays_are_kept_and_shown():
     assert [a for _c, _x, _y, a in got] == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
 
 
-# ---------------------------------------------------------------------------
-# our own plays and next card
-# ---------------------------------------------------------------------------
 def test_own_play_is_the_card_leaving_the_hand_with_the_issued_tile():
     live = LT.LiveTail(E)
     hand = Hand(["hog_rider", "musketeer", "the_log", "fireball"])
@@ -304,8 +290,7 @@ def test_own_play_is_the_card_leaving_the_hand_with_the_issued_tile():
 
 
 def test_own_play_without_an_issued_placement_has_no_tile():
-    """A play the hand reader saw that the driver did not issue (a manual tap,
-    a dry replay): the card and the time, has_tile = 0."""
+    """A play seen by the hand reader but not issued by the driver has card and time, no tile."""
     live = LT.LiveTail(E)
     hand = Hand(["hog_rider", "musketeer", "the_log", "fireball"])
     hand.frame(["ice_golem", "musketeer", "the_log", "fireball"], played="hog_rider")
@@ -384,9 +369,8 @@ def test_without_a_hand_reader_the_landed_placements_are_the_plays():
 def test_own_spell_is_in_the_air_for_the_engines_flight_time(monkeypatch):
     live = LT.LiveTail(E)
     if live.bk.flight is None:
-        # this module loads the engine opp_plays loads (REPO/engine, gen 1: no
-        # spell_flight_ticks); the gen-2 flight time itself is checked against
-        # the engine in training/tests/test_obs_v2.py
+        # the engine loaded via opp_plays may lack spell_flight_ticks; the real flight
+        # time is checked in training/tests/test_obs_v2.py
         monkeypatch.setattr(live.bk, "flight", lambda card, x, y, team: 14.0)
     fl = live.bk.flight_s(BK.face.get(FIREBALL, FIREBALL), 9, 24, 0)
     live.own_play(FIREBALL, 9, 24, 70.0)
@@ -418,9 +402,6 @@ def test_next_card_and_reset():
     assert np.array_equal(live.build(1.0), V.empty_tail())
 
 
-# ---------------------------------------------------------------------------
-# recorded live match 2 (slow; the numbers training/obs_noise.TailNoiseConfig holds)
-# ---------------------------------------------------------------------------
 @pytest.mark.skipif(not (os.environ.get("CR_TAIL_REPLAY") and (MATCH2 / "raw.yolo.jsonl").exists()),
                     reason="set CR_TAIL_REPLAY=1 (needs runs/live/20261120-185026; about 20 s)")
 def test_match2_replay_gives_the_measured_numbers():
@@ -431,7 +412,6 @@ def test_match2_replay_gives_the_measured_numbers():
     full = TR.score(TR.replay(MATCH2, names="all", early=True), labels)
     sc = full["by_cat"]
     tr, sp = sc["troop"], sc["spell"]
-    # before the stopwatch-restart rule: matched 25, false 3, named 19 right / 6 wrong
     assert (tr["labelled"], tr["matched"], tr["false"]) == (30, 28, 3)
     assert (tr["named_right"], tr["named_wrong"]) == (21, 7)
     assert (sp["labelled"], sp["matched"], sp["false"], sp["named_right"]) == (6, 6, 0, 6)
@@ -441,7 +421,7 @@ def test_match2_replay_gives_the_measured_numbers():
     assert len(fl) == 4
     assert all(x["side_right"] and not x["side_ever_wrong"] and x["d_side"] <= 0.6 for x in fl)
     assert all(x["tile_err_at_side"] <= 1.0 and abs(x["impact_err_at_side"]) <= 0.15 for x in fl)
-    # what training/obs_noise.READER2 says it measured here
+    # the values training/obs_noise.READER2 holds
     from training import obs_noise as N  # noqa: PLC0415
     troop = [x for x in full["pairs"] if x["cat"] == "troop"]
     assert sorted(N.READER2["seen_delay_s"]) == pytest.approx(sorted(x["d_seen"] for x in troop), abs=0.011)

@@ -1,31 +1,20 @@
 """Fixed evaluation panel: the same seeded matches for every checkpoint.
 
-    # one-off
-    .venv/bin/python -m training.eval_panel --weights checkpoints/bc_hog26.pth --label bc
-    # alongside a run: evaluate checkpoints/<run>.pth every --every episodes
-    .venv/bin/python -m training.eval_panel --watch ppo_bc26 --bc checkpoints/bc_hog26.pth
+    .venv/bin/python -m training.eval_panel --weights <ckpt.pth> --label <name>
+    .venv/bin/python -m training.eval_panel --watch <run> --bc <bc.pth>   # every --every episodes
 
-Panel (all with fixed seeds, so rows are comparable across checkpoints):
-  * teacher rungs 0,2,4,6,8,10 piloting the mirror deck (env default opponent);
-  * the 10 most frequent REAL opponent decks (data/decks/train_pool.json), teacher rung --deck-rung;
-  * the BC policy itself is evaluated on the same panel once (label "bc"), as the
-    reference line -- the engine has no network-piloted opponent in phase 1, so
-    "vs BC" is reported as "same panel, BC vs current".
-The policy SAMPLES (the stochastic policy PPO trains); a BC policy's argmax is
-almost never "play" (P(play) ~0.23 per decision spread over time), so greedy
+Panel (fixed seeds, so rows are comparable across checkpoints):
+  * teacher rungs 0,2,4,6,8,10 piloting the mirror deck;
+  * the 10 most frequent real opponent decks (data/decks/train_pool.json), teacher rung --deck-rung;
+  * optionally a BC policy on the same panel once (label "bc") as the reference line.
+The policy samples: a BC policy's argmax is almost never "play", so greedy
 evaluation of a timing policy is meaningless.
 
-Per match: win/draw/loss, plays, elixir leaked (training/reward.py definition),
-tower damage dealt/taken, opponent plays (a win over an opponent that played
-<= PASSIVE_PLAYS cards is counted as `passive_win`), and for Fireball / Log:
-decisions where the card was in hand and affordable, how many of those were a
-good opportunity (OPPORTUNITY below), and how many it was played in.
-Output: runs/<run>/eval.jsonl, one line per (checkpoint, opponent) with the
-aggregate.
-
---temp scales card and cell logits by 1/T (0 = argmax); --act-delay lo,hi,jitter
-runs the panel behind training/reward.ActuationDelay. Both are recorded in the
-row when not the defaults.
+Per match: win/draw/loss, plays, elixir leaked, tower damage dealt/taken,
+opponent plays (a win over an opponent that played <= PASSIVE_PLAYS cards is a
+`passive_win`), and for Fireball / Log: decisions where the card was in hand
+and affordable, how many of those were a good opportunity, and how many it was
+played in. Output: runs/<run>/eval.jsonl, one aggregate line per checkpoint.
 """
 import argparse
 import json
@@ -41,9 +30,9 @@ import torch
 RUNGS = (0, 2, 4, 6, 8, 10)
 PASSIVE_PLAYS = 3
 FIREBALL, LOG = 7, 33
-# OPPORTUNITY: Fireball -- the best cell catches at least one full Fireball's
-# damage of enemy troops (python_ai.advisors.tactics.best_spell_cell); Log --
-# at least LOG_MIN_UNITS enemy ground units on our side of the river.
+# Opportunity: Fireball when the best cell catches at least one full Fireball's
+# damage of enemy troops (tactics.best_spell_cell); Log when at least
+# LOG_MIN_UNITS enemy ground units are on our side of the river.
 LOG_MIN_UNITS = 2
 
 
@@ -97,16 +86,12 @@ def dropped_tensors(net, path):
 
 
 def _load(path, opp_deck=None):
-    """Checkpoint -> policy for the LIVE engine, or an error.
+    """Checkpoint -> policy for the running engine, or an error.
 
-    Through training/obs_compat.load_policy: a checkpoint in the live engine's
-    layout loads as it is; a gen-1 checkpoint on a gen-2 engine is loaded
-    strictly into a gen-1 shaped net behind the observation adapter
-    (Gen1Policy). This used to call net_v2.load_any alone, whose flexible
-    loader skips every tensor whose shape changed: a gen-1 checkpoint then
-    "loaded" on gen-2 with those layers left at their random initialisation
-    and was evaluated without a word. Whichever way the checkpoint went in, a
-    tensor that did not arrive raises here."""
+    Through obs_compat.load_policy: a checkpoint in this engine's layout loads
+    as it is; an older-layout checkpoint loads strictly behind the observation
+    adapter (Gen1Policy). A flexible loader would silently skip tensors whose
+    shape changed, so any tensor that did not arrive raises here."""
     from training import obs_compat
     net, info = obs_compat.load_policy(path, opp_deck)
     bad = dropped_tensors(net, path)
@@ -119,7 +104,7 @@ def _load(path, opp_deck=None):
 
 
 def play(net, job, spec, temp=1.0, act_delay=None, spell_mode=None, spell_cards=(FIREBALL, LOG)):
-    """spell_mode (the Fireball/Log experiment; None = the net as is):
+    """spell_mode (None = the net as is):
     "ban"       Fireball and Log masked out of the card head
     "force"     play the spell whenever it is in hand, affordable and an
                 opportunity exists; the net's own placement head aims it
@@ -216,7 +201,7 @@ def spell_summary(rows):
 
 
 def _worker(args):
-    # A watcher started before --temp/--act-delay existed passes 3 fields.
+    # Older callers pass only 3 fields.
     path, jobs, spec, *rest = args
     temp, act_delay, spell_mode, spell_cards = (
         list(rest) + [1.0, None, None, (FIREBALL, LOG)][len(rest):])[:4]
@@ -224,7 +209,7 @@ def _worker(args):
     net = _load(path)
     out = []
     for j in jobs:
-        if hasattr(net, "set_opp_deck"):         # a gen-1 net on gen-2: the adapter needs their deck
+        if hasattr(net, "set_opp_deck"):         # an older-layout net: the adapter needs the opponent's deck
             net.set_opp_deck(j["deck"] or C.deck_ids())
         out.append(play(net, j, spec, temp, act_delay, spell_mode, spell_cards))
     return out
@@ -295,7 +280,7 @@ def main():
     p.add_argument("--rows-out", default=None, help="also write per-match rows (paired tests)")
     p.add_argument("--opp-levels", default="11",
                    help="comma list of opponent card+tower levels; the first fills the usual "
-                        "fields, every one goes under by_level (gen-2: 11,13,15)")
+                        "fields, every one goes under by_level (e.g. 11,13,15)")
     a = p.parse_args()
     from training.h2h import parse_delay
     act_delay = parse_delay(a.act_delay)

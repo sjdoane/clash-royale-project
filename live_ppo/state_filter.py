@@ -1,42 +1,23 @@
-"""Causal filters on the live hand and elixir reads (driver.py --hand-cycle,
---elixir-bar), found by live_ppo/eval (runs/perception/STATE_ACCURACY_REPORT.md).
+"""Causal filters on the live hand and elixir reads (driver.py --hand-cycle, --elixir-bar).
 
-Hand: the deck cycle
---------------------
-The engine's hand changes the instant a card is played: the slot holds the
-"next" card at once and the next becomes the head of the 3-card queue. The
-screen shows the slot blank for ~1.5 s and the preview lags as long, so a
-per-frame read is wrong (or '?') for ~1.5 s after every play, ~25 % of frames.
-
-HandCycle tracks the cycle instead (round 3, runs/perception/report_sections/
-hand_round3.md):
-  * a slot that turns blank under a known card is a play: the slot takes the
-    incoming card, the played card is stamped with the frame it left (out_t);
-  * incoming card = the head of the preview queue `pq` (Sam's rule: trust the
-    preview at play time over the slot matcher). A preview read stable for
-    PV_STABLE frames and not in the hand is appended; a changed read without
-    the preview letting go in between replaces the last entry (a correction).
-    A quick second play takes the next queued read. With no queued read the
-    FIFO order of out_t decides (unknown while >1 start cards are unshown);
-  * soft blanks are not plays: a blank window whose best template match is
-    still the tracked card (>= SOFT_MIN) or that is still "present" but
-    unmatched (a refill card flying over it) holds for SOFT_HOLD frames;
-  * a slot that shows the played card again (a cancelled drag) undoes the
-    play, shifting later plays back one place along the chain;
-  * a slot whose blank window ends on the current NEXT card had two plays in
-    it (a card that arrives selected/raised and is placed at once);
-  * a slot read that disagrees with the tracked card for DEBOUNCE frames in a
-    row is taken as a correction;
-  * >= CUT_SLOTS slots showing different non-blank cards in one frame is a
-    match cut (video edit / new match): reset;
-  * >= TRAY_BLANKS slots blank outside a pending play = tray hidden: hold;
+Hand: the engine's hand changes the instant a card is played, but the screen shows
+the slot blank and the preview stale for about 1.5 s, so a per-frame read is wrong
+for a quarter of all frames. HandCycle tracks the deck cycle instead:
+  * a slot that turns blank under a known card is a play; the incoming card is the
+    head of the preview queue `pq` (the preview at play time is trusted over the
+    slot matcher), else the FIFO order of played cards;
+  * soft blanks (the window still matches the card, or a refill card is flying
+    over it) are not plays until they last SOFT_HOLD frames;
+  * a slot that shows the played card again (a cancelled drag) undoes the play;
+  * a slot read that disagrees with the tracked card for DEBOUNCE frames is a
+    correction;
+  * CUT_SLOTS slots changing at once is a new deal (reset), TRAY_BLANKS slots
+    blank at once is a hidden tray (hold);
   * hand + next are always 5 distinct deck cards.
 
-Elixir: digit vs bar
---------------------
-The CRBAB digit reads 0 during the drop flash after a play and 1 for a "0" over
-an empty bar. live_ppo/elixir_bar.py measures the purple bar; a digit outside
-[bar - 1.1, bar + 0.45] is replaced by floor(bar + 0.15).
+Elixir: the digit reader reads 0 during the drop flash after a play and 1 for a
+"0" over an empty bar. A digit outside [bar - 1.1, bar + 0.45] of the purple bar
+(elixir_bar.py) is replaced by floor(bar + 0.15).
 """
 from __future__ import annotations
 
@@ -48,8 +29,8 @@ BLANK = "blank"
 
 
 class HandCycle:
-    # Frame counts at BASE_HZ (the 4 Hz the filter was tuned on); __init__ scales
-    # them to the caller's read rate so they keep their durations (live: ~16 Hz).
+    # Frame counts at BASE_HZ, the rate the filter was tuned on; __init__ scales
+    # them to the caller's read rate so they keep their durations.
     BASE_HZ = 4.0
     DEBOUNCE = 3            # frames a disagreeing slot read must hold
     HIDDEN_F = 3            # a refill shows in its slot <=1 frame (rarely 2) after
@@ -60,7 +41,7 @@ class HandCycle:
     SOFT_MIN = 0.6          # a blank read whose window still matches the tracked
                             # card this well (an empty slot's card-back scores
                             # <= 0.57) is a soft blank: a flash or the greyscale
-                            # <-> colour fade, not yet a play
+                            # fade, not yet a play
     SOFT_PRESENT = 1        # a blank read of a window that still has a badge / is
                             # greyscale (a card there, unmatched: the refill
                             # sliding over it) is a soft blank too
@@ -94,10 +75,9 @@ class HandCycle:
         self.k = 0
         self.n_plays = 0
 
-    # -- the queue
     def _queue(self):
-        """The cards neither in the hand nor next: (never left the hand -- the
-        start's unseen queue, order unknown -- , the rest oldest play first)."""
+        """Cards neither in the hand nor next, as (never left the hand, order
+        unknown; the rest, oldest play first)."""
         rest = [c for c in self.deck if c not in self.hand and c != self.next]
         front = [c for c in rest if c not in self.out_t]
         back = sorted((c for c in rest if c in self.out_t), key=self.out_t.get)
@@ -154,12 +134,13 @@ class HandCycle:
         if card != self.next:
             self.next = card
 
-    # -- per frame
     def update(self, slots, preview, info=None):
-        """slots: 4 raw slot names ('blank' = empty), preview: raw next name,
-        info: optional per-window details from driver.AltDeckHandDetector
-        (LAST_INFO: [.., best-matching card, its score] per window, preview first).
-        Returns (hand names [4], next name), None where unknown."""
+        """Feed one frame's reads; return (hand names [4], next name), None where unknown.
+
+        slots: 4 raw slot names ('blank' = empty); preview: raw next name; info:
+        optional per-window details from driver.AltDeckHandDetector (LAST_INFO,
+        preview first).
+        """
         self.k += 1
         # the whole tray blanks together (an overlay, a screen transition or the
         # deal-in, not three plays inside one frame): hold the slots as they were
@@ -276,13 +257,12 @@ class HandCycle:
 
 
 class KingFloor:
-    """King "bar drawn, no fill" (king_hp.py's 1/54 floor) -> full unless earned.
+    """Read the King bar's no-fill floor as full unless a low read came first.
 
-    On arenas whose backdrop under the King bar row is dark brown (the recorded
-    videos: ~90% of in-match frames, every by-eye King frame full) king_hp.py
-    reads an undamaged King as ~2%. A King really that low was read descending
-    first and dies within seconds, so the floor is accepted only within HOLD_S
-    of a fill read below LOW this match; otherwise it is the no-bar case, full.
+    On arenas whose backdrop under the King bar row is dark brown, king_hp.py reads
+    an undamaged King as about 2 %. A King really that low was read descending
+    first, so the floor is accepted only within HOLD_S of a fill read below LOW;
+    otherwise it is the no-bar case, full.
     """
     FLOOR = 0.025           # king_hp.py reports 1/54 = 0.0185 for a bar with no fill
     LOW = 0.25

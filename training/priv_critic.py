@@ -1,29 +1,19 @@
 """A privileged residual critic for ppo_pool (opt-in: --priv-critic).
 
-Asymmetric actor-critic: the ACTOR sees only what the live driver has (and,
-with training/sim2real.py, a perturbed version of it); the value estimate used
-for the advantages may also see the true state. Here that is
+Asymmetric actor-critic: the actor sees only what the live driver has; the
+value used for the advantages is
 
     V(s) = V_net(obs) + g(priv)
 
-with V_net the policy net's own value head, exactly as before, and g a small
-separate network on the scalar part of pool_env's privileged vector: the true
-elixir of both sides, the opponent's hand and next card, and the six true tower
-health fractions (pool_env.PRIV, the first 18 entries; the unit planes are left
-out, they would cost 5,712 floats per step per env for what the board mostly
-shows already).
+with V_net the policy net's own value head and g a small separate network on
+the scalar part of pool_env.PRIV (true elixir of both sides, the opponent's hand
+and next card, the six true tower health fractions; the unit planes are left out).
 
-Why a residual, outside the net:
-  * the policy net, its inputs, its optimizer and its state dict are untouched,
-    so a checkpoint trained with the flag plays live like any other (the phone
-    has no privileged input) and old checkpoints resume with the flag on;
-  * g's last layer starts at zero, so the first update with the flag is the
-    update without it, and the flag can be switched on in a running lineage;
-  * V_net still regresses on the return, so it stays a usable critic (the
-    explained-variance line, bootstrapping after a resume without the flag).
-
-g is trained on return - V_net(obs) (V_net detached) with its own Adam; no
-gradient reaches the net. State: state.pth["priv_critic"].
+g sits outside the net, so checkpoints trained with the flag play live like any
+other and old checkpoints resume with it on. g's last layer starts at zero, so
+the first update with the flag equals the update without it. g is trained on
+return - V_net(obs) (V_net detached) with its own Adam; no gradient reaches the
+net. State: state.pth["priv_critic"].
 """
 import numpy as np
 import torch
@@ -59,7 +49,6 @@ class PrivCritic:
         self._batch = None
         self.losses = []
 
-    # -- rollout -------------------------------------------------------------------
     @staticmethod
     def _cut(priv):
         return np.stack([np.asarray(p, dtype=np.float32)[:N_IN] for p in priv])
@@ -79,7 +68,6 @@ class PrivCritic:
             raise RuntimeError("--priv-critic needs info['priv'] (pool: \"priv\": true)")
         self.cur = self._cut(priv)
 
-    # -- update --------------------------------------------------------------------
     @torch.no_grad()
     def residuals(self, steps):
         """-> (T, n) residual for the stored rows, (n,) for the state after them."""
@@ -109,7 +97,6 @@ class PrivCritic:
     def done(self):
         self._batch = None
 
-    # -- state ---------------------------------------------------------------------
     def state(self):
         return {"g": {k: v.detach().cpu().clone() for k, v in self.g.state_dict().items()},
                 "opt": self.opt.state_dict(), "n_in": N_IN}

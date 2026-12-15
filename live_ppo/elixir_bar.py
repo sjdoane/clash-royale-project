@@ -3,7 +3,7 @@ video ref frame), an independent pixel signal next to the CRBAB digit reader.
 
 The digit is floor(elixir) but misreads in two known ways: the drop animation
 after a play (pink flash over the digit) reads 0, and a "0" with an empty bar
-reads 1 (runs/perception/STATE_ACCURACY_REPORT.md). The bar's fill end gives
+reads 1. The bar's fill end gives
 elixir to ~0.05; it lags the digit by a few frames on a drop and its newest
 segment is drawn in a lighter, bluer tint, which the mask includes.
 """

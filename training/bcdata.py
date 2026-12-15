@@ -1,13 +1,12 @@
 """The human BC dataset (data/bc/hog26/shard-*.npz), held in RAM as sparse rows.
 
-A dense float16 obs row is 13,977 values and only ~0.7% are non-zero, so the
-full ~2M-row dataset is ~56 GB dense but ~1.5 GB as CSR. Each shard is converted
-once and cached in data/bc_csr/ (the sibling builder owns data/bc/; we never
-write there). Batches are densified on the training device.
+A dense obs row is 13,977 values and only ~0.7% are non-zero, so each shard is
+converted once to CSR and cached in data/bc_csr/ (data/bc/ is never written).
+Batches are densified on the training device.
 
-Episode = one real match from the 2.6 player's side, rows in time order, one
-row per 1-s decision (DATASET_SCHEMA in engine/python_ai/trainers/bc_pretrain.py
-plus extras: t, won, elixir, ability, ability_ready, replay_tag, relocated ...).
+Episode = one real match from the Hog 2.6 player's side, one row per 1-s
+decision in time order (DATASET_SCHEMA in engine/python_ai/trainers/bc_pretrain.py
+plus extras: t, won, ability, ability_ready, replay_tag, relocated ...).
 """
 import glob
 import hashlib
@@ -27,8 +26,7 @@ EXTRA_KEYS = ("card", "cell", "episode", "t", "won", "ability", "ability_ready",
 
 
 def is_val_tag(tag):
-    """The sibling's split rule (meta.json 'split'): sha1(replay_tag) % 20 == 0.
-    Tags are stored as ints in the shards; meta.json's explicit list wins."""
+    """The dataset's split rule: sha1(replay_tag) % 20 == 0. meta.json's explicit list wins."""
     return int(hashlib.sha1(str(tag).encode()).hexdigest(), 16) % 20 == 0
 
 
@@ -92,9 +90,9 @@ class BCData:
         if max_shards:
             files = files[:max_shards]
         meta_path = meta_path or os.path.join(SRC, "meta.json")
-        # The sibling's split: meta.json lists the held-out EPISODE ids (row of
-        # matches.parquet); shards store replay_tag as an index into
-        # replay_tags.json, so the sha1 fallback hashes the tag string.
+        # meta.json lists the held-out episode ids (rows of matches.parquet);
+        # shards store replay_tag as an index into replay_tags.json, so the
+        # sha1 fallback hashes the tag string.
         self.val_tags = None
         self.tag_names = None
         if os.path.exists(meta_path):
@@ -142,8 +140,6 @@ class BCData:
                 is_val = is_val_rule if self.val_tags is None else (
                     e.episode in self.val_tags or is_val_rule)
                 (self.val if is_val else self.train).append(e)
-                continue
-                (self.val if is_val else self.train).append(e)
         if verbose:
             n_tr = sum(e.T for e in self.train)
             n_va = sum(e.T for e in self.val)
@@ -163,11 +159,10 @@ class BCData:
         return out
 
     def compute_returns(self, spec):
-        """Critic targets: the discounted REAL outcome only, gamma^(T-1-t) * (+-1).
+        """Critic targets: the discounted real outcome only, gamma^(T-1-t) * (+-1).
 
-        Not the sim tower-shaped return: the replayed sim destroys ~3x fewer
-        towers than the real matches did (data/bc/hog26/REPORT.md, fidelity),
-        so tower HP along these trajectories is not the real game's."""
+        Not the tower-shaped return: the replayed sim destroys about 3x fewer
+        towers than the real matches did, so its tower HP is not the real game's."""
         for e in self.train + self.val:
             outcome = 1.0 if e.won else -1.0
             e.returns = (outcome * spec.gamma ** np.arange(e.T - 1, -1, -1)).astype(np.float32)

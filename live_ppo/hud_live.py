@@ -1,33 +1,13 @@
-"""Live HUD readers for the opponent's tower HP and the match clock, on the
-549x976 iPhone Mirroring frame (BGR). No engine edits: digit templates are the
-engine's own (`engine/perception/config/templates/tower_549x976`) for tower
-numerals and video_dataset/detector/hud.py's for the timer.
+"""Live HUD readers for tower HP and the match clock on the 549x976 iPhone Mirroring frame (BGR).
 
-Opponent Princess HP
---------------------
-Anchored on the HP BAR, not a fixed ROI: the bar's left edge is fixed (x=110 /
-397 on both the ladder and the Training Camp arenas) but its height moves with
-the tower skin (y 121 on the ladder "chicken" towers, 140 in Training Camp).
-The bar is found as a run of rows whose first pixels are bar pink (hue 165-179;
-the opponent half's "can't deploy" tint is hue ~8, so it never matches). The
-bar fill width over fill+track is a coarse HP fraction (~1/60) used to
-cross-check the numeral.
+Tower HP is read from the numeral on or above each tower's HP bar. The bar is found by colour
+(its x is fixed, its row moves with the tower skin), and its fill gives a coarse fraction that
+cross-checks the numeral. Output is a fraction of the tower's max, which is the first full-bar
+numeral read twice in a row.
 
-The numeral sits just above the bar. Its glyph interiors are bright and fully
-ringed by a dark outline, so bright connected components that do not touch the
-ROI border are the digits on either arena floor (a light floor touches the
-border and drops out). Each is classified with the engine's tower digit
-templates.
-
-Output is a FRACTION of the tower's max (engine rule: absolute in, fraction
-out; never inject absolute HP). The max is the first full-bar numeral seen
-twice in a row (4032 at opponent level 14, 4424 at level 15).
-
-Clock
------
-hud.read_timer (seconds left) + hud.read_phase (overtime label, x2/x3 badge),
-filtered to a monotone countdown. Overtime is also inferred without the label:
-the clock jumps UP after reaching the last seconds of regulation.
+The clock is hud.read_timer and hud.read_phase from video_dataset/detector/hud.py, filtered to
+a monotone countdown. Overtime is also inferred when the clock jumps up near the end of
+regulation.
 """
 from __future__ import annotations
 
@@ -46,38 +26,26 @@ for p in (REPO / "engine" / "perception", REPO / "video_dataset" / "detector"):
 from readers.clock import DigitTemplates, normalise_glyph  # noqa: E402
 
 TOWER_TEMPLATES = REPO / "engine" / "perception" / "config" / "templates" / "tower_549x976"
-# digit cells cut from by-eye-read video numerals (eval/build_tower_digits.py);
-# used instead of the engine templates when present
+# digit cells cut from hand-labelled video numerals; used instead of the engine templates when present
 TOWER_DIGITS = REPO / "live_ppo" / "assets" / "tower_digits.npz"
 
-# Bar left edges (frame px) of the opponent's Princess bars and the band of rows
-# searched (covers both arena skins seen).
+# bar left edges (frame px) and the band of rows searched, covering both arena skins
 OPP_PRINCESS_X0 = {"opp_princess_left": 110, "opp_princess_right": 397}
 BAR_SEARCH_Y = (40, 230)
 
-# Switch for the robust opponent bar reading (runs/tower_check/REPORT.md). Off: the live loop reads as
-# before. On (the offline re-reader, live_ppo/tower_reread.py): only dark CRIMSON pixels after the fill
-# count as lost-HP track. Any dark pixel used to count, so on arenas with a dark blue-grey floor tile
-# behind the right tower's bar end (hue ~108, V ~110) a FULL bar read 9-10 px of track, the max never
-# latched (it needs track <= 2) and the tower stayed "unmeasured" = full all match (live3 store matches
-# 1, 6, 16, 23, 26, 32, 35). The real track is hue 150-165, S >= 75, V 80-95.
-# Going live = set this to True (or pass robust=True to OppTowers).
-ROBUST_TOWERS = True  # on live since 2026-11-24 (Sam); revert = False
-# Switch for the opponent King reader (OppKing, runs/tower_check/REPORT.md "Opponent King"). Off: the
-# live loop keeps the engine's stock King reading. On (the offline re-reader): OppTowers also reads the
-# King's numeral once its bar is drawn and returns it as "opp_king" next to the Princesses (driver.py
-# then puts it into the observation like them). Going live = set this to True (or pass king=True).
-OPP_KING_READER = True  # on live since 2026-11-24 17:30 PST (Sam); revert = False
-# Switch for the opponent Princess death confirmation (runs/towerfix_1126/REPORT.md). Off: the destroyed
-# latch fires after MISSING_TO_DESTROY frames with no 3-4 digit numeral on a low tower. That latched a
-# STANDING tower dead whenever it sat under 100 HP: its numeral has two digits, which the reader never read,
-# and its fill is too short for the bar test (live 20261125-222630 m1: the left Princess stood at 54 HP from
-# 104 s to the end, latched destroyed at 112 s; the policy sent every later Hog right). On: each frame also
-# looks, at the tower's own bar row, for (a) a 1-2 digit numeral at the numeral's left-aligned column and
-# (b) the bar's lost-HP track (a dark crimson rectangle >= 50 px wide; rubble has none). Either one is
-# evidence the tower stands: it resets the missing count, and UNLATCH_S of it in a row undoes a latch.
-# True falls still latch after MISSING_S: the numeral, the bar and the track vanish together.
-TOWER_DEATH_CONFIRM = True  # 2026-11-26 (towerfix_1126); revert = False
+# Robust opponent bar reading: only dark crimson pixels after the fill count as lost-HP track
+# (hue 150-165, S >= 75, V 80-95). With any dark pixel, a dark blue-grey floor tile behind a bar
+# end reads as track, the max never latches and the tower stays unmeasured all match.
+ROBUST_TOWERS = True
+# Opponent King reader: OppTowers also reads the King's numeral once its bar is drawn and returns it
+# as "opp_king" next to the Princesses. False keeps the engine's stock King reading.
+OPP_KING_READER = True
+# Opponent Princess death confirmation. A tower under 100 HP has a 2-digit numeral and a fill too short
+# for the bar test, so without this it latches destroyed while standing. Each frame also looks at the
+# tower's bar row for a 1-2 digit numeral and for the bar's lost-HP track (a dark crimson rectangle
+# >= 50 px wide; rubble has none). Either resets the missing count, and UNLATCH_S of track in a row
+# undoes a latch. A real death still latches: numeral, bar and track vanish together.
+TOWER_DEATH_CONFIRM = True
 
 
 @dataclass
@@ -104,7 +72,9 @@ class NumeralReading:
 
 
 def find_bar(img, x0, y0=BAR_SEARCH_Y[0], y1=BAR_SEARCH_Y[1], every=False, red_track=False):
-    """red_track: count only dark crimson px as lost-HP track (see ROBUST_TOWERS)."""
+    """Lowest pink HP bar run at left edge x0 (all of them, lowest first, with every=True).
+
+    red_track: count only dark crimson px as lost-HP track (see ROBUST_TOWERS)."""
     hsv = cv2.cvtColor(img[y0:y1, x0 - 4:x0 + 70], cv2.COLOR_BGR2HSV)
     h, s, v = (hsv[..., i].astype(np.int16) for i in range(3))
     m = (h >= 165) & (h <= 179) & (s > 105) & (v > 150)
@@ -126,8 +96,7 @@ def find_bar(img, x0, y0=BAR_SEARCH_Y[0], y1=BAR_SEARCH_Y[1], every=False, red_t
                 if red_track:
                     hh, ss = h[mid, 4 + w:], s[mid, 4 + w:]
                     dark = dark & ((hh >= 140) | (hh <= 10)) & (ss >= 60)
-                # one or two antialiased px between fill and track (iVgm 31710:
-                # V 136-142) used to end the track at 0 and lose a live bar
+                # skip one or two antialiased px between fill and track (V 136-142)
                 k = 0
                 while k < 2 and k < len(dark) and not dark[k]:
                     k += 1
@@ -135,14 +104,9 @@ def find_bar(img, x0, y0=BAR_SEARCH_Y[0], y1=BAR_SEARCH_Y[1], every=False, red_t
                 while t < len(dark) and dark[t]:
                     t += 1
                 t = t if t > k else 0
-                # Other pink runs pass the colour test too: the band behind the
-                # numeral ~8 px above the bar (QD 22215: fill 4, track 3), runs
-                # near y 98 and 117 (QD 16275: heights 4-6 and 11) and one under
-                # it (QD 89385 y 144, height 4). Taking the first cut the numeral
-                # crop in half (3789 read as 3304) or missed it, and a full width
-                # taken from the wrong run then failed every later numeral's bar
-                # check. The bar spans fill + track >= 30 px, is 5-10 px tall and
-                # is the lowest such run.
+                # Other pink runs pass the colour test too (the band behind the
+                # numeral, arena stripes above and below). The bar spans
+                # fill + track >= 30 px, is 5-10 px tall and is the lowest such run.
                 if w + t >= 30 and 5 <= e - y <= 10:
                     found.append(BarReading(x0, y + y0, int(w), int(t), int(e - y)))
             y = e
@@ -154,8 +118,9 @@ def find_bar(img, x0, y0=BAR_SEARCH_Y[0], y1=BAR_SEARCH_Y[1], every=False, red_t
 
 def segment_numeral(patch, thr=None, with_x=False) -> list:
     """Digit masks, left to right: bright components ringed by the outline.
+
     thr: the min-channel threshold (default: the opponent numerals' white).
-    with_x: return (x, mask) pairs (x = the cell's left column in the patch)."""
+    with_x: return (x, mask) pairs, x = the cell's left column in the patch."""
     m = patch.min(axis=2)
     H, W = m.shape
     if thr is None:
@@ -180,9 +145,7 @@ def segment_numeral(patch, thr=None, with_x=False) -> list:
 
 
 class ExemplarDigits:
-    """1-NN over labelled digit cells. The engine's tower templates (cut from a
-    549x976 phone capture) read half the video numerals wrong: 8 -> 0/2,
-    1 -> 3, 5 <-> 6, 9 -> 3 (36/72 right on by-eye dev crops)."""
+    """1-NN over labelled digit cells; the engine's tower templates misread many video numerals."""
 
     SHAPE = (16, 12)
 
@@ -233,8 +196,7 @@ class OppTowerReader:
         out = {}
         for key, x0 in OPP_PRINCESS_X0.items():
             # lowest run with a confident numeral above it; the arena's own pink
-            # stripes pass the bar test too (uVf1 58665: y 97 stripe, real bar
-            # merged with a unit below it)
+            # stripes pass the bar test too
             cands = find_bar(img, x0, every=True, red_track=self.red_track)
             bar, num = (cands[0], None) if cands else (None, None)
             for b in cands:
@@ -245,12 +207,10 @@ class OppTowerReader:
             else:
                 if cands:
                     num = self.read_numeral(img, bar)
-                # the bar's run merged with the arena stripe under it and was
-                # cut at the wrong row (uVf1 40740: y 150 for a bar at 143), or
-                # there is no usable bar at all (a low tower's short fill on a
-                # pink arena, uVf1 65010 at 955): look for the numeral a few rows
-                # either side of each candidate, then across the band the bars
-                # sit in. A value must read at two of a group's rows.
+                # the bar's run merged with a stripe and was cut at the wrong row,
+                # or there is no usable bar (a low tower on a pink arena): look for
+                # the numeral a few rows either side of each candidate, then across
+                # the band the bars sit in. A value must read at two of a group's rows.
                 groups = [[replace(b, y=b.y + dy) for dy in self.SHIFTS] for b in cands]
                 groups.append([BarReading(x0, y, 0, 0, 0) for y in self.SCAN_Y])
                 hit = None
@@ -270,26 +230,25 @@ class OppTowerReader:
             out[key] = (bar, num)
         return out
 
-    # ---- death confirmation (TOWER_DEATH_CONFIRM) -----------------------------------------------
-    SHORT_X = (3, 11)                 # patch columns a 1-2 digit numeral starts at (left-aligned:
-                                      # "371" and "54" both start at 7-8, "688" at 5)
+    # death confirmation (TOWER_DEATH_CONFIRM)
+    SHORT_X = (3, 11)                 # patch columns a 1-2 digit numeral starts at (left-aligned)
     SHORT_CONF = 0.4                  # margin of each glyph of a 1-2 digit read
     SHORT_DY = (-2, -1, 0, 1, 2)      # rows around the tower's bar row; a value must read at 2 of them
     TRACK_DY = range(-3, 10)          # rows around the bar's top row searched for the track
     TRACK_RUN = 50                    # px of bar (fill + track) in one run, from the bar's left end
     TRACK_DARK = 25                   # ... of which dark crimson track at least
     TRACK_V = 106                     # track brightness: the empty track reads v 82-98; the red/purple
-                                      # screen tint after a kill (m8 frame 16047) v 112-126 over everything
+                                      # screen tint after a kill v 112-126 over everything
     TRACK_ROWS = 4                    # rows with such a run, their right ends within 2 px
     SHORT_RED_MIN = 12                # saturated red px on/next to a short read's columns: an enemy level
-                                      # badge ("11", raw 20261125-222630 f1087 read as 11 at margin 0.44),
-                                      # not the numeral (the real 54 has 0 such px). As OwnTowerReader.RED_MIN
-    SHORT_H = 9                       # px, every glyph of a short read at least: the tower numeral's digits
-                                      # are 9-11 px tall here (54, 48, 14), a level badge's "11" 7 px
+                                      # badge, not the numeral (as OwnTowerReader.RED_MIN)
+    SHORT_H = 9                       # px, min glyph height of a short read: tower digits are 9-11 px,
+                                      # a level badge's 7 px
 
     def read_short(self, img, x0, y) -> NumeralReading | None:
-        """A 1-2 digit numeral (a tower under 100 HP) above the bar whose top row is y, at the
-        numeral's left-aligned column. None if no such value reads at two of SHORT_DY's rows."""
+        """A 1-2 digit numeral (a tower under 100 HP) above the bar whose top row is y.
+
+        None unless the same value reads at two of SHORT_DY's rows."""
         seen = {}
         for dy in self.SHORT_DY:
             yy = y + dy
@@ -300,7 +259,7 @@ class OppTowerReader:
             if not 1 <= len(cells) <= 2 or not self.SHORT_X[0] <= cells[0][0] <= self.SHORT_X[1]:
                 continue
             if min(c.shape[0] for _x, c in cells) < self.SHORT_H:
-                continue                      # the badge's digits are 7 px tall
+                continue
             txt, confs = "", []
             for _x, c in cells:
                 g, conf = self.templates.classify(c)
@@ -312,7 +271,7 @@ class OppTowerReader:
             hsv = cv2.cvtColor(patch[:, max(0, xa - 4):xb + 6], cv2.COLOR_BGR2HSV)
             h, s_, v_ = hsv[..., 0], hsv[..., 1], hsv[..., 2]
             if int((((h <= 8) | (h >= 170)) & (s_ >= 150) & (v_ >= 130)).sum()) >= self.SHORT_RED_MIN:
-                continue                      # a level badge, not the tower's numeral
+                continue                      # a level badge
             v = int(txt)
             if v in seen:
                 return NumeralReading(v, txt, min(min(confs), seen[v]), len(cells))
@@ -320,10 +279,11 @@ class OppTowerReader:
         return None
 
     def track_alive(self, img, x0, y) -> bool:
-        """The bar of a standing tower near the bar row y: in TRACK_ROWS rows, one run of bar pink or
-        dark crimson track starting at the bar's left end, >= TRACK_RUN px long with >= TRACK_DARK px of
-        track, right ends within 2 px (a rectangle). At 54 HP the run is ~62 px of track in 8+ rows; over
-        rubble, the red deploy tint or the crown animation no row has more than ~15 px."""
+        """True if a standing tower's bar is near row y.
+
+        Needs TRACK_ROWS rows with one run of bar pink or dark crimson track from the bar's left
+        end, >= TRACK_RUN px long with >= TRACK_DARK px of track, right ends within 2 px. Over
+        rubble, the deploy tint or the crown animation no row has more than ~15 px."""
         y0, y1 = max(0, y + self.TRACK_DY[0]), y + self.TRACK_DY[-1] + 1
         hsv = cv2.cvtColor(img[y0:y1, x0 - 4:x0 + 70], cv2.COLOR_BGR2HSV)
         h, s, v = (hsv[..., i].astype(np.int16) for i in range(3))
@@ -362,25 +322,22 @@ class TowerHPFilter:
     _missing: int = 0
     log: list = field(default_factory=list)
 
-    MISSING_TO_DESTROY = 24          # perception frames with no confident numeral (OppTowers
-                                     # sets it to MISSING_S at its rate: 24 at 16 Hz)
+    MISSING_TO_DESTROY = 24          # frames with no confident numeral (OppTowers: MISSING_S at its rate)
     BAR_TOL = 0.12                   # numeral vs bar fraction disagreement allowed
     BAR_AGREE = 0.04                 # within this, a new value needs no second frame
-    NEED_BAR_DISAGREE = 2            # reads in a row when the bar disagrees (3 with the
-                                     # engine templates; the exemplar OCR misreads rarely)
+    NEED_BAR_DISAGREE = 2            # reads in a row when the bar disagrees
     STEP_CONFIRM = 0.25              # a falling pair within this share of max confirms
     BIG_DROP = 0.35                  # a fall bigger than this share of max needs 3 reads
-    MIN_CONF = 0.2                   # exemplar OCR margin below this = unreadable (by-eye:
-                                     # misreads 0.01-0.11, 39/41 right reads >= 0.39)
+    MIN_CONF = 0.2                   # exemplar OCR margin below this = unreadable (misreads
+                                     # measured at 0.01-0.11, right reads mostly >= 0.39)
     HIGH_CONF = 0.6                  # exemplar margin of a read trusted on its own
     exemplar: bool = True            # False with the engine templates (no calibrated margin)
     LOW_FOR_DESTROY = 0.40
     LOW_SURE = 0.15                  # below this the destroyed latch takes MISSING_TO_DESTROY
     HALF_DROP = 0.15                 # ... nor more than half of what is left, when that is
                                      # this share of max (1076 -> "116")
-    BIG_DROP_CONF = 0.4              # a big fall counts only from a clear read (live 093139,
-                                     # our right tower: "172" at margin 0.23 three times while
-                                     # troops stood on a 1482 numeral)
+    BIG_DROP_CONF = 0.4              # a big fall counts only from a clear read (troops over a
+                                     # numeral produce repeated low-margin misreads)
     UP_CONF = 0.45                   # margin of a read that may correct the held value upwards
     UP_NEED = 8                      # equal reads in a row above the held value that replace
                                      # it (OppTowers sets it to UP_S at its rate)
@@ -414,8 +371,7 @@ class TowerHPFilter:
 
     @staticmethod
     def _dropped_digits(cur: int, v: int) -> bool:
-        """v is cur with digits missing (4296 -> "429", 3337 -> "337"; live
-        093139: a goblin's level badge over the middle digit, 3013 -> "313")."""
+        """v is cur with digits missing (4296 -> "429"; a level badge over the middle digit: 3013 -> "313")."""
         a, b = str(cur), str(v)
         if len(b) >= len(a):
             return False
@@ -423,13 +379,12 @@ class TowerHPFilter:
         return all(ch in it for ch in b)
 
     def _recover(self, bar, num, v) -> bool:
-        """Towers never heal, so a numeral that keeps reading one value above
-        the held one means the held one came from a misread (live 093139: our
-        right tower held 111 while the numeral read 904 for a minute; our left
-        was latched destroyed over a 1482 numeral). UP_NEED equal clear reads
-        in a row replace it (3x without a clean bar that agrees, 2x more to
-        undo a destroyed latch). Unreadable frames do not break the row; any
-        other value does."""
+        """Replace a held value that was a misread; True if v is above the held value.
+
+        Towers never heal, so a numeral that keeps reading one value above the held one
+        means the held one was wrong. UP_NEED equal clear reads in a row replace it (3x
+        without a clean bar that agrees, 2x more to undo a destroyed latch). Unreadable
+        frames do not break the row; any other value does."""
         if self.max_hp is None or not self.measured or v is None:
             return False
         if v <= (self.hp or 0) or v > self.max_hp:
@@ -453,16 +408,16 @@ class TowerHPFilter:
         return True
 
     def _at_row(self, bar) -> bool:
-        """bar is the tower's own bar (the row its full bar was read on), clean
-        (>= 5 rows, as for the bar fraction in _update)."""
+        """bar is the tower's own bar (the row its full bar was read on) and clean (>= 5 rows)."""
         return (bar is not None and self._bar_y is not None and bar.height >= 5
                 and abs(bar.y - self._bar_y) <= 3)
 
     def update(self, bar: BarReading | None, num: NumeralReading | None, alive: bool | None = None,
                short: NumeralReading | None = None):
-        """alive / short: death-confirmation evidence for this frame (hud_live.TOWER_DEATH_CONFIRM;
-        None = not looked for, the filter behaves as before). alive: the tower's bar track or a 1-2
-        digit numeral is on screen. short: that 1-2 digit numeral (a tower under 100 HP)."""
+        """Feed one frame's bar and numeral.
+
+        alive / short: death-confirmation evidence (TOWER_DEATH_CONFIRM; None = not looked for).
+        alive: the tower's bar track is on screen. short: a 1-2 digit numeral (under 100 HP)."""
         self._num_ok = False
         self._cued = alive is not None
         self._alive_now = bool(alive) or short is not None
@@ -470,7 +425,6 @@ class TowerHPFilter:
         # but an unrejected badge "11" over rubble must not bring a dead tower back)
         self._alive_run = self._alive_run + 1 if alive else 0
         if self.destroyed and alive and self._alive_run >= self.UNLATCH_NEED:
-            # the tower is on screen again: the latch came from a numeral the reader could not read
             hp, frac = self._pre_latch or (self.hp, self.frac)
             self.log.append(("unlatch", hp, None if short is None else short.value))
             self.destroyed, self.hp, self.frac = False, hp, frac
@@ -500,14 +454,12 @@ class TowerHPFilter:
             self._num_ok = True
 
     def _bar_fallback(self, bar):
-        """The numeral is covered (the reader saw an enemy level badge on it)
-        and gave no usable value: once the bar has shown one fill width
-        BAR_NEED times with track after it (the fill's end is in view), and
-        that is lower than the held value, the bar's fraction is fed (live 185026: goblins' badges hid our numerals for up
-        to 3.7 s while the towers lost a third of their HP; the held value
-        stayed at the old one, or dropped to a misread). Other frames do not
-        break the count; a different width restarts it. A later numeral
-        replaces the value (lower at once, higher through _recover)."""
+        """Take HP from the bar while an enemy level badge covers the numeral.
+
+        Once the bar has shown one fill width BAR_NEED times with track after it, and that
+        is lower than the held value, the bar's fraction is taken. Other frames do not break
+        the count; a different width restarts it. A later numeral replaces the value (lower
+        at once, higher through _recover)."""
         if (self.max_hp is None or self.destroyed or not self.full_w or not self._at_row(bar)
                 or bar.fill < 1 or bar.track < self.BAR_TRACK_MIN):
             return
@@ -524,22 +476,20 @@ class TowerHPFilter:
     def _update(self, bar: BarReading | None, num: NumeralReading | None):
         v = None if bar is None or num is None else num.value
         if v is not None and self.exemplar and num.confidence < self.MIN_CONF:
-            v = None                          # an uncertain glyph (4295 -> "429", 2993 -> 2593)
+            v = None                          # an uncertain glyph
         if self._recover(bar, num, v) or self.destroyed:
             return
         # destroyed: no confident numeral for MISSING_TO_DESTROY frames on a low
         # tower. Not "no bar": on pink arenas the stripe over the rubble passes the
-        # bar test (QD 40320: 690 held for a minute over rubble)
+        # bar test
         self._missing = self._missing + 1 if v is None else 0
         if (self.bar_alive and bar is not None and bar.fill >= 2 and bar.height >= 4
                 and self._bar_y is not None and abs(bar.y - self._bar_y) <= 6):
             self._missing = 0                 # our bar's fill at the tower's row: standing, its
-                                              # numeral hidden (goblins' level badges covered
-                                              # ours for 3.2 s, live 093139)
+                                              # numeral hidden
         if self._alive_now:
             self._missing = 0                 # the bar's track or a 1-2 digit numeral: standing
-        # twice as long above LOW_SURE: troops fighting on a tower hide its numeral
-        # for 2 s and more (live 093139, our left tower at 1076 of 3052)
+        # twice as long above LOW_SURE: troops fighting on a tower hide its numeral for 2 s and more
         need = self.MISSING_TO_DESTROY * (1 if self.frac < self.LOW_SURE else 2)
         if self._cued and self.CONFIRMED_MISSING:
             # every standing cue was looked for and none showed: the frames counted are evidence of
@@ -579,20 +529,15 @@ class TowerHPFilter:
         if (self.bar_bound and self.full_w and self._at_row(bar)
                 and f < bar.fill / self.full_w - self.BAR_TOL
                 and (big or abs(bar.fill + bar.track - (self.full_w + 1)) <= 2)):
-            # the tower's own bar shows more fill than this numeral allows
-            # (live 185026: an enemy level badge "11" over the middle of our
-            # numeral read 3052 as "312", 2677 as "217", 1000 as "110" at
-            # margins 0.45-0.8, none a dropped-digit form of the held value,
-            # while the bar showed 59, 51 and 19 px of 59). The fill run starts
-            # at the bar's left edge and a thing in front shortens it; a bright
-            # one next to its end can lengthen it, so a small step is refused
-            # only on a whole bar (fill + track = full width), a big fall on
-            # any clean one.
+            # the tower's own bar shows more fill than this numeral allows (an
+            # enemy level badge over our numeral reads as a confident wrong
+            # value). Something in front can shorten the fill and a bright thing
+            # next to its end can lengthen it, so a small step is refused only on
+            # a whole bar (fill + track = full width), a big fall on any clean one.
             self._cand = None
             return
         # the bar sets how many consecutive equal reads a new value needs; it
-        # never vetoes one: on pink arenas the fill saturates (QD 15960-23250
-        # read 4649..3789 while the bar stayed full, so a veto froze the tower)
+        # never vetoes one: on pink arenas the fill saturates
         if np.isnan(bf) or abs(f - bf) <= self.BAR_TOL:
             need = 1 if not np.isnan(bf) and abs(f - bf) <= self.BAR_AGREE else 2
         else:
@@ -606,16 +551,13 @@ class TowerHPFilter:
         if (self.exemplar and num.confidence < self.HIGH_CONF and not np.isnan(bf)
                 and abs(f - bf) > 2 * self.BAR_TOL and abs(cur / self.max_hp - bf) <= self.BAR_TOL):
             self._cand = None                 # a clean bar still shows the held value and an
-            return                            # unclear read is far from it (live 093139, our
-                                              # left tower: "116" at 0.25-0.56 for a second
-                                              # over 1016, the bar at a third)
+            return                            # unclear read is far from it
         if (self.exemplar and num.confidence >= self.HIGH_CONF and num.n_cells == len(str(v))
                 and cur - v <= self.STEP_CONFIRM * self.max_hp):
             need = 1                          # a clear read of a plausible step needs no repeat
         if big:
             if self._dropped_digits(cur, v):
-                return                        # a dropped digit (iVgm 148320: 4296 -> "429";
-                                              # 160110: 3337 -> "337"; live: 3013 -> "313")
+                return                        # a dropped digit
             if self.exemplar and num.confidence < self.BIG_DROP_CONF:
                 self._cand = None             # three clear reads in a row, nothing less
                 return
@@ -629,29 +571,26 @@ class TowerHPFilter:
 
 
 class OppTowers:
-    """Reader + filters for both opponent Princesses."""
+    """Reader and filters for both opponent Princesses (and the King with OPP_KING_READER)."""
 
     MISSING_S = 1.5                  # seconds with no confident numeral before a low tower is dead
     UP_S = 0.5                       # seconds of one higher reading before it replaces the held one
     UNLATCH_S = 0.4                  # seconds of a standing tower's bar track in a row that undo a
                                      # destroyed latch (TOWER_DEATH_CONFIRM)
-    CONFIRMED_S = 1.5                # seconds with no standing cue at all (no 3-4 or 1-2 digit numeral, no
-                                     # bar track) that latch a low tower (TOWER_DEATH_CONFIRM): MISSING_S, the
-                                     # old timing (24 frames at hz 16, ~2.6 s at the live ~9 frames/s). The
-                                     # longest such run on a STANDING tower in all 15 live sessions: 3 frames,
-                                     # 0.27 s (runs/towerfix_1126/analyze.txt); 0.75 s was tried, not kept
+    CONFIRMED_S = 1.5                # seconds with no standing cue at all (no numeral of any length, no
+                                     # bar track) that latch a low tower (TOWER_DEATH_CONFIRM). Recorded
+                                     # standing towers lost every cue for at most 0.27 s
 
     def __init__(self, hz: float = 16.0, robust: bool | None = None, king: bool | None = None,
                  confirm: bool | None = None):
-        # robust: None = the module switch ROBUST_TOWERS (off live)
+        # robust, confirm, king: None = the module switch
         self.robust = ROBUST_TOWERS if robust is None else bool(robust)
         self.reader = OppTowerReader(red_track=self.robust)
         self.hz = hz
         self.raw = {}
-        # confirm: None = the module switch TOWER_DEATH_CONFIRM
         self.confirm = TOWER_DEATH_CONFIRM if confirm is None else bool(confirm)
         self.cues = {}               # per Princess: {"track": bool, "short": value or None} this frame
-        # king: None = the module switch OPP_KING_READER (off live); on adds "opp_king" to f and raw
+        # the King adds "opp_king" to f and raw
         self.king = OppKing(hz) if (OPP_KING_READER if king is None else king) else None
         self.reset()
 
@@ -669,12 +608,11 @@ class OppTowers:
             self.f["opp_king"] = self.king.f
 
     def feed(self, img_bgr, r, drift: int = 0):
-        """Feed one frame's Princess readings r (reader.read) to the filters, with the death
-        confirmation cues when it is on. raw keeps (bar, num); a 1-2 digit numeral the 3-4 digit
-        reader missed is reported as num, so callers that log num see the tower standing.
-        drift: also look for the cues up to this many rows from where they were last seen, and follow
-        them (0 live: the HUD does not move in a match; tower_reread passes 3 for the frames after
-        "Match Over", where the arena zooms and the bars slide down ~1 px a frame, m1 tail 141 -> 152)."""
+        """Feed one frame's Princess readings r (reader.read) to the filters, with the death cues.
+
+        raw keeps (bar, num); a 1-2 digit numeral the 3-4 digit reader missed is reported as num.
+        drift: also look for the cues up to this many rows from where they were last seen (0 live,
+        where the HUD does not move; after "Match Over" the bars slide down ~1 px a frame)."""
         self.raw = r
         self.cues = {}
         if not hasattr(self, "_cue_y"):
@@ -711,27 +649,23 @@ class OppTowers:
         return self.f
 
 
-# ----------------------------------------------------------------- own towers
-# Our Princess bars (blue) sit at the same x as the opponent's (bar left edge
-# x 110 / 398) in the lower half (top row y 603 on the QD videos, 604 on the
-# live iPhone capture). Unlike the opponent's, our numeral is drawn ON the bar's
-# lower half and below it (rows bar.y + 4 .. bar.y + 15), pale blue with a dark
-# outline.
+# Our Princess bars (blue) sit at the opponent's x in the lower half (top row y ~604). Our
+# numeral is drawn on the bar's lower half and below it (rows bar.y + 4 .. bar.y + 15), pale
+# blue with a dark outline.
 OWN_PRINCESS_X0 = {"own_princess_left": 110, "own_princess_right": 398}
 OWN_BAR_SEARCH_Y = (540, 720)
-# optional extra exemplars for our numerals (by-eye-read dev cells only; loaded
-# if present). Not built: the opponent exemplars already read our glyphs
-# (>= 99.7 % of the reads with margin >= 0.5 agree with the dev labels)
+# optional extra exemplars for our numerals, loaded if present (the opponent exemplars already read
+# our glyphs well)
 OWN_TOWER_DIGITS = REPO / "live_ppo" / "assets" / "own_tower_digits.npz"
 
 
 def find_own_bars(img, x0, y0=OWN_BAR_SEARCH_Y[0], y1=OWN_BAR_SEARCH_Y[1]) -> list[BarReading]:
-    """Candidate own bars, lowest first. Two tests, since the numeral covers
-    the bar's lower rows on the left and a damaged bar's right end is the dark
-    lost-HP track: (a) a run of bar-blue rows at the bar's left end
-    (x0+1..x0+5; needs > ~10 % HP), (b) a run of rows whose right part
-    (x0+44..x0+58, clear of a 4-digit numeral) is fill blue or track navy.
-    Fill / track are measured on the bar's second row, above the numeral."""
+    """Candidate own bars, lowest first.
+
+    Two tests, since the numeral covers the bar's lower left and a damaged bar's right end
+    is dark track: (a) bar-blue rows at the left end (needs > ~10 % HP), (b) rows whose
+    right part, clear of the numeral, is fill blue or track navy. Fill and track are
+    measured on the bar's second row, above the numeral."""
     hsv = cv2.cvtColor(img[y0:y1, x0:x0 + 62], cv2.COLOR_BGR2HSV)
     h, s, v = (hsv[..., i].astype(np.int16) for i in range(3))
     fill_m = (h >= 95) & (h <= 112) & (s > 90) & (v > 150)
@@ -756,7 +690,7 @@ def find_own_bars(img, x0, y0=OWN_BAR_SEARCH_Y[0], y1=OWN_BAR_SEARCH_Y[1]) -> li
     for y, hgt in tops:
         r = min(y + 1, len(v) - 1)
         # fill = bright (the track is navy, V 90-130). Not a hue test: a tower
-        # taking a hit flashes its fill white (QD 26295: S 15-35)
+        # taking a hit flashes its fill white
         f = v[r] >= 170
         # the fill starts within a few px of x0 (the outline column fails the
         # colour test on the live capture's left bar; videos jitter by 1-3 px)
@@ -772,27 +706,21 @@ def find_own_bars(img, x0, y0=OWN_BAR_SEARCH_Y[0], y1=OWN_BAR_SEARCH_Y[1]) -> li
 
 
 class OwnTowerReader:
-    """Our Princess numerals: the bar finder above gives the row, the numeral
-    is cut at a fixed offset under the bar's top, segmented at three
-    thresholds (the pale-blue glyph interiors sit 25-45 below the patch's
-    95th percentile of the min channel; one fixed threshold fragments video
-    glyphs or merges them with the bar fill). The read with the most cells
-    among the usable ones (margin >= MIN_CONF) wins, then the most confident;
-    1-2 cell reads (a tower under 100 HP) must start at the numeral's
-    left-aligned column on a bar whose left end is dark. The bar row is remembered per tower (anchor) for frames
-    where no bar test passes (a very low tower, a unit over the bar's ends)."""
+    """Our Princess numerals, cut at a fixed offset under the bar's top.
+
+    Segmented at three thresholds below the patch's 95th percentile (one fixed threshold
+    fragments the pale-blue glyphs or merges them with the fill). The usable read with the
+    most cells wins, then the most confident; a 1-2 cell read must start at the numeral's
+    left-aligned column on a bar whose left end is dark. The bar row is remembered per
+    tower (anchor) for frames where no bar test passes."""
 
     PATCH = (1, 19, -9, 58)           # rows y+1..y+19, cols x0-9..x0+58 (videos jitter a few px)
     THR_DELTAS = (25, 35, 45)
     ANCHOR_CONF = 0.4
     SHORT_X = (9, 16)                 # patch columns a 1-2 cell numeral may start at
-    # An enemy troop's level badge (a red square, white digits) drawn over our
-    # numeral reads as one more digit, usually a "1" (live 185026: goblins at
-    # our towers, "3[11]2" -> 312, "18[11]3" -> 113). Saturated red inside the
-    # numeral's box, on or next to the digits read, means the read is not the
-    # numeral: on the two live matches the box holds <= 3 such px when clear
-    # and >= 18 with a badge on it (a 13 px badge overlapping by one column
-    # is ~12).
+    # An enemy troop's level badge (red square, white digits) over our numeral reads as extra
+    # digits. Saturated red in the numeral's box, on or next to the digits read, means the read
+    # is not the numeral: a clear box holds <= 3 such px, a badge 12 or more.
     RED_BOX = (3, 17, -2, 46)         # rows y+3..y+17, cols x0-2..x0+46
     RED_MIN = 12
     DIGIT_W = 10                      # one digit's pitch, px
@@ -819,17 +747,12 @@ class OwnTowerReader:
             if not 1 <= len(cells) <= 4:
                 continue
             x_a, x_b = cells[0][0], cells[-1][0] + cells[-1][1].shape[1]
-            # the numeral is left-aligned on the bar: its first cell starts at
-            # patch x 12-13 (9-18 with the videos' jitter). A 1-2 digit numeral
-            # (a tower under 100 HP, QD 26490 "4") must start there; a stray
-            # component elsewhere is not one.
+            # the numeral is left-aligned: a 1-2 digit numeral must start at SHORT_X
             if len(cells) <= 2 and not self.SHORT_X[0] <= cells[0][0] <= self.SHORT_X[1]:
                 continue
-            # ... and under 100 HP (< 2.3 % of any max >= 4424) the bar has no
-            # fill, its left end is the dark track: a 4-digit numeral
-            # fragmented to two cells (QD 17010: 4858 -> "45") or cut by a
-            # unit / elixir drop (QD 22800) sits on a bright fill (bright, not
-            # blue: a pink arena or a spell tints it)
+            # ... and under 100 HP the bar's left end is dark track; a fragmented
+            # 4-digit numeral sits on a bright fill (not a hue test: arena and
+            # spells tint it)
             if len(cells) <= 2 and short_fill is None:
                 short_fill = int((patch[:2, 9 + 2:9 + 9].max(axis=2) >= 170).any(axis=0).sum())
             if len(cells) <= 2 and short_fill > 2:
@@ -841,18 +764,15 @@ class OwnTowerReader:
                 txt += g
                 confs.append(conf)
             conf = min(confs)
-            # a usable read with more cells wins (a digit lost at one threshold
-            # read 3942 as "942" with a higher margin, QD 30270), then the most
-            # confident
+            # a usable read with more cells wins, then the most confident (a digit
+            # lost at one threshold can read with a higher margin)
             rank = lambda n, c: (c >= TowerHPFilter.MIN_CONF, n, c)  # noqa: E731
             if rank(len(cells), conf) > rank(best.n_cells, best.confidence):
                 val = int(txt) if txt.isdigit() and txt[0] != "0" else None
                 best = NumeralReading(val, txt, conf, len(cells), occluded=best.occluded)
                 span = (x_a, x_b)
-        # red on the read's own columns (the badge's digits are among its
-        # cells), left of them (a hidden first digit) or where one more digit
-        # would stand (hidden last digits: live 093139, "2[11]" read as 2 for
-        # 201): the read is not the numeral
+        # red on the read's own columns, left of them (a hidden first digit) or
+        # where one more digit would stand (hidden last digits): not the numeral
         if best.value is not None and span is not None:
             end = span[1] + (2 if best.n_cells >= 4 else self.DIGIT_W)
             if int(red[:, :end].sum()) >= self.RED_MIN:
@@ -885,7 +805,6 @@ class OwnTowerReader:
                 if n.value is None:
                     continue
                 # a 1-2 digit read only on a detected bar at the usual row
-                # (QD 73260: a "1" under another blue run 40 px lower)
                 if n.n_cells <= 2 and (b.height == 0 or (anc is not None and abs(b.y - anc) > 3)):
                     continue
                 rk = (n.confidence >= TowerHPFilter.MIN_CONF, n.n_cells, n.confidence)
@@ -909,8 +828,7 @@ class OwnTowerReader:
 
 
 class OwnTowers(OppTowers):
-    """Reader + filters for our two Princesses (same TowerHPFilter: monotone
-    HP, max = first full-bar numeral read twice, destroyed latch)."""
+    """Reader and filters for our two Princesses."""
 
     def __init__(self, hz: float = 16.0):
         self.reader = OwnTowerReader()
@@ -928,12 +846,11 @@ class OwnTowers(OppTowers):
 
 
 class OwnKingDips:
-    """Our King's stock reading (engine bar OCR) dips for 0.5-1.25 s to
-    0.33 / 0.35 / 0.67 whenever the blue deploy stopwatch is drawn over the
-    King's badge (QD 11595, 23850, by eye: the King is full). A real King hit
-    is a small step (QD: 0.98, 0.96, 0.94). A fall bigger than BIG_DROP is
-    kept only once it has held HOLD_S; until then the last value stands.
-    Apply after state_filter.KingFloor."""
+    """Hold back false dips in our King's stock bar reading.
+
+    The reading dips for 0.5-1.25 s whenever the deploy stopwatch is drawn over the King's
+    badge, while a real hit is a small step. A fall bigger than BIG_DROP is kept only once
+    it has held HOLD_S. Apply after state_filter.KingFloor."""
 
     BIG_DROP = 0.10
     HOLD_S = 1.75
@@ -955,7 +872,6 @@ class OwnKingDips:
         return self.value
 
 
-# ----------------------------------------------------------------- own King
 # Our King's bar on the 549x976 live frame: a gold-framed bar under the tower,
 # interior x 246..326 (80 px), top row y 731 (it moves 1-3 px with camera
 # shake and pops in over 3 frames). Fill cyan (H ~102, V ~245; white for one
@@ -967,8 +883,7 @@ OWN_KING_BOX = (720, 744, 238, 338)   # y0, y1, x0, x1 searched for the bar
 
 
 def _gap_run(row, gap=3):
-    """(length, start, end) of the longest run of True in row, gaps <= gap
-    px bridged (the fill / track boundary and JPEG ringing break a plain run)."""
+    """(length, start, end) of the longest run of True in row, bridging gaps <= gap px."""
     best, x, n = (0, 0, 0), 0, len(row)
     while x < n:
         if row[x]:
@@ -1004,23 +919,16 @@ def find_own_king_bar(img) -> BarReading | None:
         f = 0
         while x2 + f < e2 and (fill[r, x2 + f] or (f < 3 and x2 + f + 1 < e2 and fill[r, x2 + f + 1])):
             f += 1
-        # height: the two rows tested stand for the bar (its lower rows are
-        # under the numeral); 6 = "a whole bar" to TowerHPFilter
+        # height 6 = "a whole bar" to TowerHPFilter (the lower rows are under the numeral)
         return BarReading(x2 + xa, y + y0, int(f), int(track[r, x2 + f:e2].sum()), 6)
     return None
 
 
 class OwnKing:
-    """Our King's HP from its numeral, through the same TowerHPFilter as the
-    Princesses (monotone, bar as lower bound and stand-in, no destroyed latch:
-    a dead King ends the match). Until the bar has been seen `f.measured` is
-    False and the caller keeps the engine's bar reading.
+    """Our King's HP from its numeral, through TowerHPFilter (no destroyed latch: a dead King ends the match).
 
-    Why: the engine's King bar reader fed 1.00 for 6 s while our King fell
-    from 4574 to 3324, and 1.00 again for the last 4 s while it fell to 57
-    (live 185026): its dips are held back by OwnKingDips, its "no fill" floor
-    is turned into full by state_filter.KingFloor, and both rules are right
-    on the videos they were written for."""
+    Until the bar has been seen `f.measured` is False and the caller keeps the engine's
+    reading, whose dip and floor rules can hide real damage."""
 
     PATCH = (4, 16, 6, 68)            # rows y+4..y+16, cols x0+6..x0+68
     THR_DELTAS = (25, 35, 45, 60)
@@ -1072,15 +980,14 @@ class OwnKing:
         return self.feed(bar, num)
 
     def feed(self, bar, num) -> TowerHPFilter:
-        """One frame's reads (what `update` reads off the image)."""
+        """Feed one frame's bar and numeral reads."""
         self.raw = (bar, num)
         f = self.f
         if (f.max_hp is None and bar is not None and bar.fill >= 2
                 and bar.track >= TowerHPFilter.BAR_TRACK_MIN and num.value is not None
                 and num.confidence >= self.EST_CONF and num.n_cells == len(str(num.value))):
-            # the bar first shows on an already damaged King (hit before a
-            # Princess fell): no full-bar numeral to take the max from, so
-            # max = numeral / bar fraction (+-2 %), from two equal reads
+            # the bar first shows on an already damaged King: max = numeral / bar
+            # fraction (+-2 %), from two equal reads
             if self._est == (num.value, bar.fill):
                 bf = (bar.fill + 1) / (self.FULL_W + 1)
                 f.max_hp, f.full_w, f._bar_y = int(round(num.value / bf)), self.FULL_W, bar.y
@@ -1091,9 +998,7 @@ class OwnKing:
         return f
 
 
-# ----------------------------------------------------------------- opponent King
-# The opponent King's bar on the 549x976 live frame (runs/tower_check/REPORT.md "Opponent King"): a
-# gold-framed bar at the top centre, interior x ~244..325 (80-81 px), top row y 20-22 (moves with camera
+# The opponent King's bar on the 549x976 live frame: a gold-framed bar at the top centre, interior x ~244..325 (80-81 px), top row y 20-22 (moves with camera
 # shake; the end screen moves it down). Fill pink (H 170-177, S 100-185, V 150-230), lost-HP track dark
 # brown (H 9-18, S 60-135, V 70-110). The numeral sits above it (rows y-14..y-1), centred, white with a
 # dark outline like the Princess numerals. While the King sleeps at full HP only its level badge is drawn
@@ -1128,19 +1033,14 @@ def find_opp_king_bar(img) -> BarReading | None:
 
 
 class OppKing(OwnKing):
-    """The opponent King's HP from its numeral, the OwnKing way: TowerHPFilter (monotone, max = the
-    first full-bar numeral read twice, or numeral / bar fraction when the bar first shows on a damaged
-    King), no destroyed latch (a dead King ends the match). Until the bar has been seen `f.measured`
-    is False and the caller keeps the stock reading. Behind OPP_KING_READER in OppTowers."""
+    """The opponent King's HP from its numeral, as OwnKing does for ours."""
 
     PATCH = (-16, 2, 4, 78)           # rows y-16..y+2, cols x0+4..x0+78 (the numeral is centred)
     THR_DELTAS = (None, 25, 40)       # None = segment_numeral's own threshold (the Princess numerals')
     SHORT_X = (0, 10 ** 6)            # centred: any start column
-    # King maxima read off a FULL bar (a numeral read twice on a bar with no track). Every full opponent
-    # King in the recorded matches read 4824 (level 11); a full-bar latch adds its value. When the bar
-    # first shows on an already damaged King, the max is numeral / bar fraction, which is only good to a
-    # pixel of 80 (+-60 HP): such an estimate within SNAP of one of these is taken as that max (live3:
-    # 4665 / 78 px -> 4783, 4507 / 75 px -> 4804, both 4824 by the battle log); otherwise it stands.
+    # King maxima read off a full bar; a full-bar latch adds its value. A max estimated from
+    # numeral / bar fraction is only good to a pixel of 80 (+-60 HP), so an estimate within SNAP
+    # of a known max is taken as that max.
     KNOWN_MAX = [4824]
     SNAP = 0.03
 
@@ -1151,9 +1051,8 @@ class OppKing(OwnKing):
     def feed(self, bar, num) -> TowerHPFilter:
         f = self.f
         if f.max_hp is None and bar is not None and bar.track > 0:
-            # a full King's bar reads 0 px of track (80-81 px fill); a 3 % hit (4665 of 4824) leaves only
-            # 2-3 px, which TowerHPFilter's full-bar latch (track <= 2) took as full: max 4665 (live3 m5).
-            # Any track: no full-bar latch; the estimate path below takes it
+            # a full King's bar has 0 px of track; a small hit leaves 2-3 px, which the filter's
+            # full-bar latch (track <= 2) would take as full. Any track goes to the estimate path
             bar = replace(bar, track=max(bar.track, TowerHPFilter.BAR_TRACK_MIN))
             f._max_cand = None
         had = f.max_hp is not None
@@ -1198,33 +1097,23 @@ class OppKing(OwnKing):
         return self.feed(bar, num)
 
 
-# ----------------------------------------------------------------- clock
 class MatchClock:
     """seconds_elapsed from the on-screen countdown.
 
-    Regulation length is where the engine's schedule starts overtime
-    (`REGULATION_END_TICK`; an engine without it, before patch 0004, starts
-    triple elixir there, so `TRIPLE_ELIXIR_TICK` is the same instant), so the
-    elapsed time the net sees puts 2x/3x exactly where training did. Overtime: label read as overtime, or the
-    countdown jumps up after <= 10 s left; elapsed = regulation + (overtime
-    start - left). A reading off the countdown must repeat before it is taken.
-    update(img, t) = feed(*read(img), t); feed() takes readings, for tests and
-    offline replays (live_ppo/eval/clock_replay.py).
+    Regulation length is the engine's REGULATION_END_TICK (or TRIPLE_ELIXIR_TICK, the same
+    instant), so 2x/3x elixir falls where training put it. Overtime: the label reads
+    overtime, or the countdown jumps up after <= 10 s left; elapsed = regulation +
+    (overtime start - left). A reading off the countdown must repeat before it is taken.
+    update(img, t) = feed(*read(img), t); feed() takes readings, for tests and replays.
     """
 
     RESYNC_S = 3.0
-    # Live fix 2026-11-27 (runs/live_1127pm/LIVE_FIXES.md). A pending reading
-    # (the first of a match, one off the countdown, a restart candidate) is
-    # confirmed only while readings keep coming: once PEND_GAP_S passes with no
-    # reading since it, or since the last one that agreed with it, it is
-    # dropped. In m9 of 20261127-115232 a partial "7" (of 2:07, under an
-    # overlay) waited through 5 s of unread frames, a partial "2" (of 2:02)
-    # "confirmed" it, and the true 2:01 after it then passed for the overtime
-    # jump: overtime from 59 s to the end of the match. None = no expiry.
+    # A pending reading (the first of a match, one off the countdown, a restart candidate) is
+    # dropped once PEND_GAP_S passes with no reading agreeing with it; otherwise two partial
+    # reads seconds apart can confirm each other and fake an overtime jump. None = no expiry.
     PEND_GAP_S = 2.0
-    # Only a full M:SS reading counts: three digits, seconds 00-59. The HUD
-    # always shows three; every two-digit read in the recordings was a glyph
-    # lost under an overlay. False = hud.read_timer as before.
+    # Only a full M:SS reading counts (three digits, seconds 00-59); a two-digit read is a glyph
+    # lost under an overlay. False = plain hud.read_timer.
     STRICT_READ = True
 
     def __init__(self):
@@ -1246,12 +1135,11 @@ class MatchClock:
         self.elapsed_at_read = None
         self.read_ok = False
         self._pending = None
-        self.restart = False        # the countdown is back at the start: a new match
+        self.restart = False        # the countdown went back up: a new match
         self._restart = None
 
     def elapsed(self, t: float) -> float | None:
-        """Match seconds at wall time t: the last accepted reading advanced by
-        the wall time since (capped: a frozen read must not run away)."""
+        """Match seconds at wall time t: the last accepted reading plus the wall time since, capped at 5 s."""
         if self.elapsed_at_read is None:
             return None
         return self.elapsed_at_read + min(max(0.0, t - self.t_last), 5.0)
@@ -1260,7 +1148,7 @@ class MatchClock:
         return self.feed(*self.read(img_bgr), t)
 
     def read(self, img_bgr):
-        """-> (seconds left or None, overtime label, x2/x3 badge) off one frame."""
+        """(seconds left or None, overtime label, x2/x3 badge) of one frame."""
         if self.STRICT_READ:
             left = read_timer_strict(img_bgr, self.hud)
         else:
@@ -1291,14 +1179,11 @@ class MatchClock:
         prev, dt = self.last_left, t - self.t_last
         ot_jump = prev <= 10 and left <= self.regulation - 55
         if left > prev + 20 and not ot_label and not ot_jump:
-            # the countdown jumped back up and it is not the overtime jump
-            # (<= 10 s left -> <= 2:00): the next match. Recorded videos cut the
-            # menus out, and often the first seconds or minutes of a match too
-            # (one cut went from 0:23 left straight into another match at 1:04),
-            # so no screen change marks it. Two consistent reads, then the caller
-            # resets the match (driver._new_match). Below a fresh match's
-            # start the jump could also be a persistent misread, so it must
-            # keep counting down for RESYNC_S first.
+            # the countdown jumped back up and it is not the overtime jump: the
+            # next match (recorded videos cut the menus out, so no screen change
+            # marks it). Two consistent reads, then the caller resets the match.
+            # Below a fresh match's start the jump could be a persistent misread,
+            # so it must keep counting down for RESYNC_S first.
             r = self._restart
             need = 0.0 if left > self.regulation - 55 else self.RESYNC_S
             if r is not None and t > r[1] and 0 <= r[0] - left <= t - r[1] + 2:
@@ -1336,8 +1221,7 @@ class MatchClock:
 
 
 def read_timer_strict(img_bgr, hud):
-    """hud.read_timer restricted to a full M:SS reading (three digits, seconds
-    00-59), else None. Same glyphs and templates (video_dataset/detector/hud.py)."""
+    """hud.read_timer restricted to a full M:SS reading (three digits, seconds 00-59), else None."""
     x0, y0, x1, y1 = hud.TIMER_ROI
     gs = hud.glyphs(img_bgr[y0:y1, x0:x1], 12, 26)
     if not gs:

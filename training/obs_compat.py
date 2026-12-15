@@ -1,61 +1,39 @@
-"""Run a gen-1 checkpoint on the gen-2 engine: observation adapter + loader.
+"""Run an older-layout checkpoint on the current engine: observation adapter + loader.
 
-    net, info = obs_compat.load_policy("remote_results/bc_hog26.pth")
+    net, info = obs_compat.load_policy(path)
     net.set_opp_deck(env.current_opp_deck)      # optional, see (4)
-    mask = net.affordability_mask(obs_gen2)     # the MicroRoyaleNet inference API
+    mask = net.affordability_mask(obs)          # the MicroRoyaleNet inference API
 
-The gen-1 checkpoints (bc_hog26, ppo_league26_*) were trained on engine/'s
-13,977-value observation. build/gen2/engine emits 14,459 values, and
-`training.common.load_weights` / `net_v2.load_any` there build a gen-2 shaped
-net and load "flexibly", which DROPS every layer whose shape changed (hand
-one-hot embedding, cycle embedding, the extra-scalar layer, ...). This module
-instead builds the network with the gen-1 layout, loads the checkpoint
-strictly, and translates each gen-2 observation into the gen-1 layout.
-
-`adapt(obs2)` -> gen-1 layout, exactly:
+Older checkpoints were trained on a 13,977-value observation; the current engine
+emits 14,459 values. A flexible load would drop every layer whose shape changed,
+so this module builds the network with the old layout, loads the checkpoint
+strictly, and translates each current observation into the old layout:
 
  (1) spatial planes (21 x 34 x 18): copied, except the two building channels
      (3 ours, 7 theirs):
-       * Crown Tower cells: gen 2 writes hp / that tower's own max (1.0 = full);
-         gen 1 wrote hp / 4008, so a full King read 1.0 and a full Princess
-         2534/4008 = 0.632. Adapted value = fraction * (gen-1 max / 4008): the
-         old net sees the same FRACTION of tower health it was trained on, not
-         the same hit points (gen-2 level-11 towers have 4824 / 3052 hp).
-       * deployed buildings: gen 2 writes hp / 4824, gen 1 hp / 4008; adapted =
+       * Crown Tower cells: the current engine writes hp / that tower's own max;
+         the old one wrote hp / 4008 (a full Princess read 2534/4008 = 0.632).
+         Adapted value = fraction * (old max / 4008), so the old net sees the
+         same fraction of tower health it was trained on.
+       * deployed buildings: hp / 4824 now, hp / 4008 before; adapted =
          value * 4824 / 4008, capped at 1 (same hit points -> same value).
      and the Crown Tower cells of the two damage-per-tick planes (15 ours, 16
-     theirs): a default-level gen-2 tower reads 0.1817 (King) / 0.2271
-     (Princess), gen 1 read 0.15 / 0.1875. A cell holding exactly the gen-2
-     tower value is replaced by the gen-1 value; anything else (a tower at
-     another level, a stronger flyer over the tower) is left as written.
+     theirs): a cell holding exactly the default-level tower value is replaced
+     by the old value; anything else is left as written.
  (2) own elixir, 4 hand costs: copied. 4 hand one-hots: the first 185 of 195
-     columns (ids 0-175 mean the same card in both registries; ids 185-194 do
-     not exist in gen 1 and cannot be in our hand).
+     columns (ids 185-194 do not exist in the old layout and cannot be in our hand).
  (3) 10 extra scalars: time, both elixir-spent, elixir phase copied; the six
-     tower scalars rescaled as in (1) (King x 1.0, Princess x 0.632).
-     Time is tick / env max_ticks in both (the gym wrapper's 3600).
- (4) opponent cycle blocks seen[] / recency[] (2 x 195 -> 2 x 185): gen 2 folds
-     an Evolution or Hero play onto its face card id; gen 1 lit the played deck
-     id itself. With `set_opp_deck(deck)` the adapter moves each Evolution /
-     Hero deck card's entry back to its own id (when that id exists in gen 1,
-     i.e. < 185), which reproduces gen 1; without it the fold is left in place
-     (the old net then sees e.g. "Skeletons" where it used to see "evo:Skeletons").
- (5) dropped: the 4 level scalars and the 418 opponent-state values
-     (opponent elixir estimate, own Evolution charge, ability state, the
-     opponent's Evolution blocks). The gen-1 net has no input for them.
+     tower scalars rescaled as in (1).
+ (4) opponent cycle blocks (2 x 195 -> 2 x 185): the current engine folds an
+     Evolution or Hero play onto its face card id; the old one lit the deck id.
+     With `set_opp_deck(deck)` each Evolution / Hero deck card's entry moves
+     back to its own id (when < 185); without it the fold is left in place.
+ (5) dropped: the 4 level scalars and the 418 opponent-state values.
 
-What the old net still sees differently from its training engine (mechanics,
-not layout; nothing here can change it): towers have about 20% more hit
-points per unit of the fraction it reads; triple elixir starts at tick 2400
-(gen 1: 1800); the match ends at tick 3000 at the latest (gen 1: 3600) while
-the time scalar still runs on the 3600 scale; cards 176-194 (Minion Giant and
-the newer Evolutions/Heroes) are invisible in the opponent cycle block (their
-units are still on the board planes); elixir regenerates at 1 per 2.8 s
-(gen 1: 0.035 per tick, 1 per 2.857 s); every card stat the gen-2 patches
-changed. Measured check (training/tests/test_obs_compat.py): for a mirror match
-with the same seed, adapt(gen-2 obs) equals the gen-1 engine's observation
-value for value at reset and one tick after both sides deploy a card; 40 ticks
-later the only difference is the elixir value (the regeneration rate).
+Mechanics still differ from the old net's training engine (tower hit points,
+elixir phases, match length, card stats, cards >= 176 missing from the cycle
+block); nothing here can change that. training/tests/test_obs_compat.py checks
+the adapted observation against the old engine's, value for value.
 """
 import contextlib
 
@@ -69,7 +47,7 @@ E, CE = C.E, C.CE
 GEN1 = {"obs": 13977, "num_card_ids": 185, "cycle_block": 370,
         "max_building_hp": 4008.0, "tower_hp": (4008.0, 2534.0, 2534.0),
         # value of a Crown Tower's cell in the damage-per-tick planes (King, Princess),
-        # read off the gen-1 engine's fresh board
+        # read off the old engine's fresh board
         "tower_dps_cell": (0.15, 0.1875)}
 N_CH = CE.NUM_CHANNELS
 SPATIAL = C.SPATIAL_SIZE
@@ -94,8 +72,8 @@ def state_dict_of(path):
 
 
 class _Gen1EnvClass:
-    """clash_royale_env.ClashRoyaleEnv as python_ai.models.net sees it while a
-    gen-1 shaped net is constructed: gen-1 layout constants, no level / opponent
+    """clash_royale_env.ClashRoyaleEnv as python_ai.models.net sees it while an
+    old-layout net is constructed: old layout constants, no level / opponent
     state sections; everything else is the live class."""
 
     NUM_CARD_IDS = GEN1["num_card_ids"]
@@ -131,7 +109,7 @@ def _gen1_layout():
 
 
 def new_gen1_net(deck=None):
-    """A MicroRoyaleNet with the gen-1 observation layout, on the live engine."""
+    """A MicroRoyaleNet with the old observation layout, on the running engine."""
     from python_ai.rl.abilities import ability_engine_slots
     with _gen1_layout() as netmod:
         net = netmod.MicroRoyaleNet(num_card_ids=GEN1["num_card_ids"],
@@ -140,7 +118,6 @@ def new_gen1_net(deck=None):
     return net
 
 
-# ------------------------------------------------------------------ adapter ---
 def _fresh_obs():
     g = CE(list(C.deck_ids()), list(C.deck_ids()), 100)
     g.seed(0)
@@ -167,12 +144,12 @@ from training.obs_v2 import TAIL_SIZE as _TAIL  # noqa: E402  (numpy only)
 
 
 class Adapter:
-    """gen-2 observation(s) -> gen-1 layout. Works on a (B, 14459) or (14459,)
+    """Current observation(s) -> old layout. Works on a (B, 14459) or (14459,)
     torch tensor or numpy array; returns the same kind."""
 
     def __init__(self, opp_deck=None, time_ratio=1.0):
         if not IS_GEN2:
-            raise RuntimeError("obs_compat.Adapter needs the gen-2 engine (CR_ENGINE)")
+            raise RuntimeError("obs_compat.Adapter needs the 14,459-value engine (CR_ENGINE)")
         n2, n1 = CE.NUM_CARD_IDS, GEN1["num_card_ids"]
         self.n_in = int(CE(list(C.deck_ids()), list(C.deck_ids()), 100).observation_size())
         r_build = float(C.MAX_BUILDING_HP) / GEN1["max_building_hp"]
@@ -224,11 +201,11 @@ class Adapter:
         self.idx = torch.tensor(idx, dtype=torch.long)
         self.scale = torch.tensor(scale, dtype=torch.float32)
         self.cap = torch.tensor(cap, dtype=torch.float32)
-        # Tower cells: fraction * (gen-1 max / 4008) while that tower stands.
+        # Tower cells: fraction * (old max / 4008) while that tower stands.
         self.towers = [(ch * CELLS + cell, ex2 + 3 + 3 * side + which, tower[which])
                        for side, which, cell in _tower_cells()
                        for ch in (BUILDING_CH[side],)]
-        # Damage-per-tick planes: a standing tower's own value -> the gen-1 value.
+        # Damage-per-tick planes: a standing tower's own value -> the old value.
         fresh = np.asarray(_fresh_obs(), np.float32)
         self.tower_dps = [((DPS_CH + side) * CELLS + cell,
                            float(fresh[(DPS_CH + side) * CELLS + cell]),
@@ -242,9 +219,9 @@ class Adapter:
         if single:
             o = o.unsqueeze(0)
         if o.shape[1] == self.n_in + _TAIL:
-            o = o[:, :self.n_in]            # the observation v2 tail: a gen-1 network never saw it
+            o = o[:, :self.n_in]            # the obs_v2 tail: an old-layout network never saw it
         if o.shape[1] != self.n_in:
-            raise ValueError(f"expected a gen-2 observation of {self.n_in} values, got {o.shape[1]}")
+            raise ValueError(f"expected an observation of {self.n_in} values, got {o.shape[1]}")
         out = torch.minimum(o[:, self.idx] * self.scale, self.cap)
         for cell, scalar, k in self.towers:
             alive = o[:, scalar] > 0
@@ -258,9 +235,8 @@ class Adapter:
 
 
 class Gen1Policy:
-    """A gen-1 net behind the MicroRoyaleNet inference API, fed gen-2
-    observations. Only the methods that read the observation are wrapped;
-    everything else is the net's."""
+    """An old-layout net behind the MicroRoyaleNet inference API, fed current
+    observations. Only the methods that read the observation are wrapped."""
 
     def __init__(self, net, opp_deck=None):
         self.net = net
@@ -309,7 +285,7 @@ class Gen1Policy:
 
 def load_policy_v3(path, ck=None, when_internal=True):
     """A NetV3 checkpoint (training/net_v3.py) -> (net, info), built from the
-    checkpoint's own metadata. Raises on ANY mismatch with this engine and this
+    checkpoint's own metadata. Raises on any mismatch with this engine and this
     code: observation length, obs_v2, card ids, the hash of net_v3.py, a missing
     metadata field, a state dict that does not fit.
 
@@ -325,7 +301,7 @@ def load_policy_v3(path, ck=None, when_internal=True):
     if ck is None:
         ck = torch.load(path, map_location="cpu", weights_only=False)
     if not IS_GEN2:
-        raise ValueError(f"{path}: a v3 checkpoint needs the gen-2 engine (CR_ENGINE)")
+        raise ValueError(f"{path}: a v3 checkpoint needs the 14,459-value engine (CR_ENGINE)")
     try:
         net, meta = net_v3.load_v3(ck)
     except (ValueError, RuntimeError, KeyError) as ex:
@@ -343,11 +319,11 @@ def load_policy_v3(path, ck=None, when_internal=True):
 
 
 def load_policy(path, opp_deck=None):
-    """Any checkpoint -> (policy for gen-2 observations, info).
+    """Any checkpoint -> (policy for this engine's observations, info).
 
-    A checkpoint whose layout matches the live engine goes through
-    net_v2.load_any unchanged. A gen-1 v1 checkpoint on the gen-2 engine is
-    loaded STRICTLY into a gen-1 shaped net and wrapped in Gen1Policy."""
+    A checkpoint whose layout matches the running engine goes through
+    net_v2.load_any. An old-layout MicroRoyaleNet checkpoint is loaded
+    strictly into an old-layout net and wrapped in Gen1Policy."""
     sd, ck = state_dict_of(path)
     if isinstance(ck, dict) and ck.get("arch") == "v3":
         return load_policy_v3(path, ck)
@@ -359,20 +335,19 @@ def load_policy(path, opp_deck=None):
         return load_any(path), info
     if not (IS_GEN2 and n_ids == GEN1["num_card_ids"] and not has_opp and not is_v2):
         raise ValueError(f"{path}: layout with {n_ids} card ids matches neither the live engine "
-                         f"({CE.NUM_CARD_IDS}) nor a gen-1 v1 checkpoint")
+                         f"({CE.NUM_CARD_IDS}) nor an old-layout MicroRoyaleNet checkpoint")
     deck = ck.get("deck") if isinstance(ck, dict) else None
     net = new_gen1_net(deck)
     params = {k for k, _ in net.named_parameters()}
-    # Buffers describe the ENGINE (which ids are spells), not what was learned:
-    # keep the live engine's. Measured: the only saved buffer is spell_flags and
-    # it differs from gen 1 at id 180 alone.
+    # Buffers describe the engine (which ids are spells), not what was learned:
+    # keep the running engine's.
     live = {k: v.clone() for k, v in net.state_dict().items() if k not in params}
     res = net.load_state_dict(sd, strict=False)
     net.load_state_dict(live, strict=False)
-    # A missing or unexpected PARAMETER is an error.
+    # A missing or unexpected parameter is an error.
     missing = [k for k in res.missing_keys if k in params]
     if missing or res.unexpected_keys:
-        raise ValueError(f"{path}: not a gen-1 MicroRoyaleNet: missing parameters {missing}, "
+        raise ValueError(f"{path}: not an old-layout MicroRoyaleNet: missing parameters {missing}, "
                          f"unexpected keys {list(res.unexpected_keys)}")
     info.update(adapter=True, missing_buffers=list(res.missing_keys), tensors=len(sd))
     return Gen1Policy(net.eval(), opp_deck), info

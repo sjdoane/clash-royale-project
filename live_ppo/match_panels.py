@@ -2,7 +2,7 @@
 import cv2
 import numpy as np
 
-# ---------------------------------------------------------------- colours (BGR)
+# Colours (BGR)
 OWN, OPP = (235, 140, 40), (50, 50, 230)
 YEL, WHITE, GREY, BLACK = (0, 220, 255), (255, 255, 255), (150, 150, 150), (0, 0, 0)
 FONT = cv2.FONT_HERSHEY_SIMPLEX
@@ -13,7 +13,6 @@ def text(img, s, org, scale=0.45, col=WHITE, th=1):
     cv2.putText(img, s, org, FONT, scale, col, th, cv2.LINE_AA)
 
 
-# ---------------------------------------------------------------- left panel
 def make_renderer(width, height, ckpt):
     """Build the fixed board artwork once per video size."""
     W, H = width, height
@@ -30,7 +29,7 @@ def make_renderer(width, height, ckpt):
         return img
 
 
-    # ---------------------------------------------------------------- right panel
+    # Right panel: the tracked board
     COLS, ROWS = 18, 34
     CELL = min((W - 20) // COLS, (H - 190) // ROWS)
     BW, BH = COLS * CELL, ROWS * CELL

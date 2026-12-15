@@ -1,17 +1,13 @@
 """Head-to-head: a checkpoint against fixed reference snapshots of our own lineage.
 
-    # watch a run: every --every episodes, checkpoints/<run>.pth vs each --refs
-    .venv/bin/python -m training.h2h --watch ppo_league26 --every 2000
-    # one-off (e.g. the A arm), written OUTSIDE that run's own files
-    .venv/bin/python -m training.h2h --weights checkpoints/ppo_bc26.pth --label ppo_bc26 \
-        --out runs/ppo_league26/ref_ppo_bc26_h2h.jsonl
+    .venv/bin/python -m training.h2h --watch <run> --every 2000     # poll checkpoints/<run>.pth
+    .venv/bin/python -m training.h2h --weights <ckpt.pth> --label <name> --out <file.jsonl>
 
-Both seats are networks (training/league_env.LeagueEnv in mirror mode, King
-term off): team 1 gets its own mirrored observation, LSTM state and Hero
-abilities, exactly as the league's neural opponents do. Both play CLASH_DECK.
-Each pairing plays --n seeded matches per seat with the seats swapped, so the
-seat advantage cancels and the rows are comparable across checkpoints (same
-seeds every time). Both policies SAMPLE, as eval_panel's does. CPU only.
+Both seats are networks (training/league_env.LeagueEnv in mirror mode): team 1
+gets its own mirrored observation, LSTM state and Hero abilities. Both play
+CLASH_DECK. Each pairing plays --n seeded matches per seat with the seats
+swapped, so the seat advantage cancels and rows are comparable across
+checkpoints. Both policies sample. CPU only.
 
 Output: one json line per (checkpoint, reference): candidate win / draw rate,
 per-seat win rate, plays per match for both sides.
@@ -102,7 +98,7 @@ def play(cand, ref, job, temp=1.0, act_delay=None):
 
 
 def _worker(args):
-    # A watcher started before --temp/--act-delay existed passes 3 fields.
+    # Older callers pass only 3 fields.
     cand_path, ref_path, jobs, *rest = args
     temp, act_delay = (list(rest) + [1.0, None])[:2]
     torch.set_num_threads(1)

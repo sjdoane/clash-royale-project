@@ -3,8 +3,7 @@
     .venv/bin/python -m training.bcdata2 info  --root data/bc2/pilot
     .venv/bin/python -m training.bcdata2 bench --root data/bc2/pilot --batch 4096 --device mps
 
-Written by training/replay_bc.py (the generator). This module has no engine
-import: it only knows the files.
+Datasets are produced by training/replay_bc.py. This module imports no engine.
 
 Layout of a dataset directory
   dataset.json   format, obs_dim (read off the wrapper when the data was made),
@@ -20,7 +19,7 @@ Layout of a dataset directory
       meta.json
 
 One row = one decision point of the cloned seat = one `env.step` call of the
-generator: the observation the wrapper returned BEFORE that step, and what the
+generator: the observation the wrapper returned before that step, and what the
 human did at that tick.
 
 Label (deck independent)
@@ -61,9 +60,8 @@ F_REFUSED = 64      # the engine refused the play
 F_PAST_DIV = 128    # after the first not-exactly-replayed event of either seat
 F_PAST_FAITH = 256  # after the convention's "faithful until" tick
 F_AB_LATE = 512     # ability fired later than recorded
-F_T0 = 1024         # the tick-0 row of a dataset whose tick-0 observation is the reset one, BEFORE the
-#                     recorded hand (the pilot). Data built with dataset.json "t0_hand": true has the
-#                     recorded hand in that observation and does not set the flag.
+F_T0 = 1024         # a tick-0 row whose observation is the reset one, before the recorded hand.
+#                     Data built with dataset.json "t0_hand": true never sets it.
 F_DROPPED = 2048    # a recorded play / ability was given up at this tick
 F_GUARD = 4096      # the tower guard (ghost.Guard) has changed the board before this row was observed
 BAD_PLAY = F_MOVED | F_TOPUP | F_HAND | F_COOLDOWN | F_REFUSED
@@ -92,7 +90,7 @@ EP = np.dtype([
     ("level", "u1", 2), ("opp_level", "u1", 2),            # (card, tower) level set in the simulation
     ("rec_level", "u1", 2), ("rec_opp_level", "u1", 2),    # recorded (median card, tower card)
     ("tower", "u1"), ("opp_tower", "u1"),                  # engine tower troop in the simulation
-    ("result", "i1"), ("crowns", "u1", 2),                 # the REAL match, cloned side's view
+    ("result", "i1"), ("crowns", "u1", 2),                 # the real match, cloned side's view
     ("sim_reward", "<f4"), ("sim_crowns", "u1", 2), ("sim_end", "<u2"), ("rec_end", "<u2"),
     ("ended_by", "u1"),                                    # 0 recording, 1 engine, 2 stuck
     ("div_tick", "<i4"), ("own_div", "<i4"), ("opp_div", "<i4"),   # first not-exact event; -1 none
@@ -135,7 +133,6 @@ def shard_name(split, hog, k, mirrored):
     return f"{SPLITS[int(split)]}-{'hog' if hog else 'oth'}-{int(k):04d}{'-m' if mirrored else ''}"
 
 
-# ------------------------------------------------------------------ writing ---
 class ShardWriter:
     """Collects episodes in memory, writes one shard directory atomically."""
 
@@ -197,7 +194,6 @@ class ShardWriter:
         return meta
 
 
-# ------------------------------------------------------------------ reading ---
 class Shard:
     __slots__ = ("name", "meta", "indptr", "indices", "values", "rows", "eps", "opp")
 
@@ -457,7 +453,6 @@ class BCLoader:
             raise ValueError("no shard matches the filter")
         self.rows_served = 0
 
-    # -- CPU side ---------------------------------------------------------------
     def _load_block(self, ids, rng):
         ptr, idx, val, li, lf, off = [np.zeros(1, np.int64)], [], [], [], [], 0
         for i in ids:
@@ -532,7 +527,6 @@ class BCLoader:
                 yield self._finish(carry)
             epoch += 1
 
-    # -- device side --------------------------------------------------------------
     def to_batch(self, p):
         import torch
 
@@ -593,7 +587,6 @@ class BCLoader:
             stop.set()
 
 
-# ------------------------------------------------------------------ summary ---
 def summary(ds, split=None, mirrored=None, groups=None):
     """Counts that need no engine: rows by kind and flag, legality, divergence."""
     out = {"shards": 0, "eps": 0, "rows": 0, "nnz": 0, "bytes": 0, "cpu_s": 0.0}

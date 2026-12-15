@@ -1,15 +1,17 @@
-"""live_ppo/cloaked_rows.py (2026-11-27). Run:
-CR_P0088=<the live switches> .venv/bin/python -m pytest -q live_ppo/test_cloaked_rows.py
-(any CR_P0088 value works: the rows are measured in-process on whatever engine is loaded)."""
+"""Tests for live_ppo/cloaked_rows.py, the encoder rows for the Royal Ghost.
+
+Rows are measured in-process on whatever engine is loaded, so any CR_P0088 value works.
+"""
 import copy
 import os
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-REPO = str(__import__("pathlib").Path(__file__).resolve().parents[1])
-ENG = os.environ.get("CR_ENGINE") or REPO + "/build/gen2_k/engine"
+REPO = str(Path(__file__).resolve().parents[1])
+ENG = os.environ.get("CR_ENGINE") or REPO + "/engine"
 sys.path[:0] = [ENG + "/perception", ENG, ENG + "/python_ai", REPO + "/live_ppo"]
 from python_ai.models import perception_encoder as PE  # noqa: E402
 from contracts import GameState, Phase, TowerObservation, UnitObservation  # noqa: E402
@@ -17,8 +19,8 @@ from contracts import GameState, Phase, TowerObservation, UnitObservation  # noq
 import cloaked_rows  # noqa: E402
 import encoder_fixes  # noqa: E402
 
-# build/gen2_l with cloakboard (patch 0091) probes the Ghost itself: stock row 47 (the revealed
-# Ghost), and cloaked_rows adds only 136 (runs/sim_0091/REPORT.md, the row-47 check)
+# an engine with the cloakboard switch probes the Ghost itself (stock row 47), and cloaked_rows
+# then adds only 136
 STOCK_GHOST = 47 in PE.build_card_table([47])
 GHOST_ID = 136 if STOCK_GHOST else 47      # a Ghost id the stock table lacks
 
@@ -51,10 +53,10 @@ def test_procedure_reproduces_stock_rows(cid):
 
 
 def test_stock_table_has_no_ghost_row():
-    # the defect being fixed: if the engine ever probes the ghost itself, this module is moot
+    # without cloakboard the stock table has no Ghost row
     fresh = PE.build_card_table([47, 136, 0])
     assert 0 in fresh and (47 in fresh) == STOCK_GHOST and (136 in fresh) == STOCK_GHOST
-    if STOCK_GHOST:      # gen2_l: 136 probes too, but the default table (no Evolution ids) has only 47
+    if STOCK_GHOST:      # 136 probes too, but the default table (no Evolution ids) has only 47
         assert 47 in PE.build_card_table() and 136 not in PE.build_card_table()
 
 

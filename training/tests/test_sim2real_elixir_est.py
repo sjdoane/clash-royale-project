@@ -4,7 +4,7 @@ driver uses, and the actor sees the fraction. Off unless asked for; when on it
 changes the elixir scalar only, draws no random numbers and reads nothing new
 from the engine.
 
-    CR_ENGINE=build/gen2_c/engine .venv/bin/python -m pytest training/tests/test_sim2real_elixir_est.py -q
+    scripts/sim_env.sh .venv/bin/python -m pytest training/tests/test_sim2real_elixir_est.py -q
 
 Needs the ghost cache (data/ghost/v1), like test_sim2real.py.
 """
@@ -125,7 +125,7 @@ def test_a_pick_the_bar_could_not_pay_for_is_a_failed_tap():
 
 
 def test_share_sends_some_episodes_through_the_estimator_and_leaves_the_rest_as_the_integer():
-    # share 1.0 is the mode as it was: the same episode, value for value
+    # share 1.0 is the full mode: the same episode, value for value
     a, ra, _ = _run(_env({"only": ["elixir"], "elixir_est": True}), steps=120)
     b, rb, _ = _run(_env({"only": ["elixir"], "elixir_est": True, "elixir_est_share": 1.0}), steps=120)
     assert ra == rb and all(np.array_equal(x, y) for x, y in zip(a, b))

@@ -1,26 +1,15 @@
-"""Which engine and CR_P0088 switches a checkpoint was trained with (2026-11-27, gen2_l live prep).
+"""Which engine and CR_P0088 switches a checkpoint was trained with.
 
-A PPO run folder's launch.txt is a list of blocks, one per (re)launch, each starting with a
-`date YYYY-MM-DD HH:MM:SS` line (local time) and holding `engine PATH` and `sw LIST` (also
-`CR_P0088=LIST`). A snapshot belongs to the block that was running when it was written:
+A PPO run folder's launch.txt holds one block per (re)launch, each starting with a
+`date YYYY-MM-DD HH:MM:SS` line (local time) and holding `engine PATH` and `sw LIST`
+(or `CR_P0088=LIST`). A snapshot belongs to the block whose resume point (from
+progress.jsonl) its episode number is past; its mtime must not predate the block.
+The profile is that block's last engine and sw lines.
 
-  * its episode (`ep0152502` in the file name) is after that block's resume point, the
-    episode count the block started from. The resume point is read from progress.jsonl: the
-    first record written after the block's date, `episodes - episodes_this_update`.
-  * cross-check: the file's mtime is not before that block's date (a block cannot have
-    written a file older than itself).
-
-The profile is the block's LAST engine / sw lines. When the block cannot be told (no episode
-in the name, no progress.jsonl, the two tests disagree) and the candidate blocks differ,
-pick() refuses unless an override names the build: CR_LIVE_TRAINED_ON=gen2_l (or
-build/gen2_l/engine, or the driver's --trained-on), which takes the last block on that engine.
-An override that disagrees with a block that CAN be told is refused too.
-
-A checkpoint whose folder has no launch.txt (runs/g2_ppo_s2r, the main run; imitation models)
-has no profile: pick() returns None and the caller keeps its behaviour from before this file.
-
-Used by live_ppo/live_session.sh (`--shell`, which also checks CR_LIVE_ENGINE / CR_P0088
-against the profile) and by live_ppo/driver.py (which checks the engine it loaded).
+When the block cannot be told and the candidate blocks differ, pick() refuses unless
+an override names the build (CR_LIVE_TRAINED_ON=<build> or the driver's --trained-on).
+A checkpoint with no launch.txt beside it has no profile, and the caller's defaults
+apply. Used by live_session.sh (`--shell`) and driver.py.
 
     python live_ppo/engine_pick.py CKPT            # print the profile
     python live_ppo/engine_pick.py --shell CKPT    # shell assignments; exit 2 on a refusal
@@ -98,7 +87,7 @@ def build_name(engine) -> str:
 
 
 def engine_path(s: str) -> Path:
-    """'gen2_l' | 'build/gen2_l' | 'build/gen2_l/engine' | an absolute path -> resolved engine root."""
+    """Resolve '<build>', 'build/<build>', 'build/<build>/engine' or an absolute path to an engine root."""
     p = Path(s)
     if not p.is_absolute():
         p = REPO / ("build/" + s if "/" not in s else s)
@@ -250,8 +239,10 @@ def pick(ckpt, override: str | None = None) -> Profile | None:
 
 
 def env_check(prof: Profile | None, live_engine: str | None, p0088: str | None, root: Path = REPO):
-    """live_session.sh: a refusal message when CR_LIVE_ENGINE / CR_P0088 (as set by the caller)
-    disagree with the profile, else None. Unset (None) means 'take the profile's'."""
+    """A refusal message when CR_LIVE_ENGINE / CR_P0088 disagree with the profile, else None.
+
+    Unset (None) means "take the profile's".
+    """
     if prof is None:
         return None
     if live_engine:
@@ -291,7 +282,7 @@ def main(argv=None):
         return 0
     if prof is None:
         print("PICK_KIND=none")
-        print(f"PICK_DESC={_sh('no launch.txt beside ' + os.path.realpath(a.checkpoint) + ': engine and CR_P0088 as before')}")
+        print(f"PICK_DESC={_sh('no launch.txt beside ' + os.path.realpath(a.checkpoint) + ': default engine and CR_P0088')}")
         return 0
     bad = env_check(prof, os.environ.get("CR_LIVE_ENGINE") or None, os.environ.get("CR_P0088"))
     if bad:

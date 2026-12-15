@@ -1,25 +1,16 @@
 #!/usr/bin/env python3
-"""How well live_ppo/spell_flight.py tells where a thrown opponent spell will
-land, and when, from the first part of its flight.
+"""Score live_ppo/spell_flight.py: how well it predicts where and when a thrown
+opponent spell lands from the first part of its flight.
 
     eval_spell_flight.py [--noise]
 
-Reads live_ppo/eval/spell_flight_cases.json (every opponent Goblin Barrel,
-Fireball and Giant Snowball in the two live runs and ten training videos, the
-data the model was fitted on, plus the throws of three held-out videos, which
-are only reported) and prints, per spell and data kind:
+Reads the sightings in spell_flight_cases.json (fit data from live matches and
+training videos, plus held-out videos that are only reported). Per spell and data
+kind it prints side accuracy, landing error and impact-time error after 0.2 to
+2.0 s of flight, and when the side becomes known (posterior >= 0.9 on >= 3
+sightings). Times are since the first sighting of the sprite.
 
-  * side (left lane / King Tower / right lane) accuracy, landing-point error
-    and time-to-impact error of the estimate made from the sightings of the
-    first 0.2 ... 2.0 s of flight;
-  * when the side becomes KNOWN (the rule the reader uses: posterior >= 0.9 on
-    >= 3 sightings) and how often it is right then.
-
---noise also prints the per-age error table training/obs_noise.TailNoiseConfig
-carries (fit data only).
-
-Times are since the FIRST SIGHTING of the sprite (the reader's play time). No
-engine, no detector: the sightings are in the cases file.
+--noise also prints the per-age error table used by training/obs_noise.TailNoiseConfig.
 """
 from __future__ import annotations
 

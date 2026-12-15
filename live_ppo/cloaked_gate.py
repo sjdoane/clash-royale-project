@@ -1,44 +1,27 @@
 """Show a cloaked unit (Royal Ghost) in the live observation only while the simulator would.
 
-Why (2026-11-27): the simulator leaves a cloaked unit out of the observation
-(`ClashEnv::extractObservationForTeam` skips `!isSeenOnBoard()`). A Royal
-Ghost is revealed from its FIRST HIT until 1.8 s after its LAST attack
-(patch 0040, `withInvisibility(18)` in CardRegistry.h) and cloaked otherwise:
-during its deploy, while it walks, and from 1.8 s after a fight. The policy
-was trained on exactly that. The detector, however, boxes the opponent's ghost
-in both states: the real screen draws a cloaked ghost translucent and a
-revealed one opaque, and r5 calls both `royal-ghost` at about 0.9. With
-cloaked_rows.py giving the ghost a row, every box would reach the observation,
-including the walking ghost the policy never saw in training.
+The simulator leaves a cloaked unit out of the observation (`ClashEnv::extractObservationForTeam`
+skips `!isSeenOnBoard()`). A Royal Ghost is revealed from its first hit until REVEAL_S after its
+last attack and cloaked otherwise: during its deploy, while it walks, and after a fight. The
+detector boxes the ghost in both states with the same class and similar confidence, so without
+this gate every box would reach the observation.
 
-What the live frames show (runs/live/20261127-010105, by eye; see
-runs/live_1127/FACTS_minipekka_3m.md): the ghost turns opaque when it starts
-hitting (a tower, a Hog, a Musketeer), stays opaque for about 1.8 s after its
-last hit, also while it walks off, and is translucent while it walks.
-Neither the class nor the confidence tells the two apart, and a background
-difference of the box is confounded by what the ghost stands on. What can be
-measured is whether it is standing still: a ghost that has stopped next to an
-enemy is hitting it.
-
-The rule, per ghost (associated frame to frame by position, so it works with
-or without the unit tracker and survives a tracker id change):
-  * it counts as HITTING on a frame when its ground point moved at most
-    STILL_TILES over the last WINDOW_S, and that whole window lies after its
-    deploy (DEPLOY from the engine: a deploying ghost stands still and is
-    cloaked in the simulator);
-  * it is SHOWN from the first such frame until REVEAL_S after the last one.
-With WINDOW_S 1.0 and STILL_TILES 0.8, a ghost walking at about 2 tiles/s
-counts as hitting about 0.6 s after it stops, the simulator's first hit
-(first_hit_windup_ticks 6 after it comes into range).
+On screen the ghost turns opaque when it starts hitting and is translucent while it walks.
+Pixel cues are confounded by the background, so the gate uses stillness: a ghost that has
+stopped next to an enemy is hitting it. Per ghost (associated frame to frame by position):
+  * it counts as hitting on a frame when its ground point moved at most STILL_TILES over the
+    last WINDOW_S, and that whole window lies after its deploy;
+  * it is shown from the first such frame until REVEAL_S after the last one.
+A ghost walking at about 2 tiles/s then counts as hitting about 0.6 s after it stops, close to
+the simulator's first hit.
 """
 from __future__ import annotations
 
 import math
 
 CLOAKED_CARDS = (47, 136)       # Royal Ghost, Royal Ghost Evolution (cloaked_rows.CLOAKED_CARDS)
-# The reveal tail after the last attack: patch 0040, CardRegistry.h withInvisibility(18) on
-# 47 and 136 (18 ticks). Not exposed by get_card_stats; test_cloaked_gate.py measures it from
-# the engine and fails if it moves.
+# The reveal tail after the last attack: CardRegistry.h withInvisibility(18) on 47 and 136
+# (18 ticks). Not exposed by get_card_stats; test_cloaked_gate.py measures it from the engine.
 REVEAL_S = 1.8
 WINDOW_S = 1.0                  # stillness is judged over this much history
 STILL_TILES = 0.8               # ...and means a ground point that moved at most this far
@@ -76,7 +59,7 @@ class RevealGate:
     def __init__(self, deploy=DEFAULT_DEPLOY_S, reveal=REVEAL_S, window=WINDOW_S, still=STILL_TILES):
         self.deploy, self.reveal, self.window, self.still = deploy, reveal, window, still
         self.ghosts: list[_Ghost] = []
-        self.log: list[dict] = []          # the last frame's decisions (for the hud / records)
+        self.log: list[dict] = []          # the last frame's decisions (for the HUD and records)
         self._t = None
 
     def reset(self):

@@ -40,7 +40,7 @@ from clashroyalebuildabot.constants import (  # noqa: E402
 
 RAW = REPO / "data" / "video" / "raw"
 DET = REPO / "data" / "det"
-DEFAULT_GEO = DET / "geo" / "yersoncz.json"   # copy of /tmp/vid/geo.json
+DEFAULT_GEO = DET / "geo" / "yersoncz.json"
 
 # Arena crop in REF px that reproduces KataCR's "part2" framing (their 568x896
 # arena image: enemy name strip at the top, own King HP bar at the bottom).

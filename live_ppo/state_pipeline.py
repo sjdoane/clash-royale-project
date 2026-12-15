@@ -1,23 +1,20 @@
 #!/usr/bin/env python3
-"""Offline, deterministic run of the LIVE state-estimation stack over recorded frames.
+"""Offline, deterministic run of the live state-estimation stack over recorded frames.
 
-Imports live_ppo/driver.py as a module (so every hook the live loop installs -- the
-alternate hand art, the screen hand, the ledger tolerance, the HUD tower/clock readers,
-YOLO units, opponent plays/spells/state -- is the exact live code) and replays
-mvp_loop.main()'s `perceive` composition (CRBAB detector -> ledger -> build_game_state
--> hand tracker -> optimistic debit) frame by frame, with no policy, no thread and no
-actuator. One JSON line per frame, plus optionally the encoded observation.
+Imports driver.py as a module, so every hook the live loop installs is the exact live
+code, and replays mvp_loop.main()'s `perceive` step (detector, elixir ledger,
+build_game_state, hand tracker, optimistic debit) frame by frame with no policy,
+thread or actuator. Writes one JSON line per frame, and optionally the encoded
+observation.
 
     .venv/bin/python live_ppo/state_pipeline.py FRAMES_DIR --out OUT.jsonl \
         [--yolo-cache runs/live/X.yolo.jsonl] [--fps 4] [--from F] [--to F] \
         [--obs OUT.npz] [--every N] [--flags "<driver flags>"]
 
-FRAMES_DIR holds f<index>.jpg ref frames (549x976): runs/live/rec_dry1 (record_mirror.py)
-or runs/live/vid_<id> (live_ppo/eval/video_frames.py). The frame index / fps is the
-clock the readers see (rec_dry1 is 4 fps; video dirs carry the video frame index, so
---fps is the video's fps). CR_ENGINE=<engine root> runs against another (gen-2) build.
-
-The production flag set (DEFAULT_FLAGS) is what driver.py should be run with live.
+FRAMES_DIR holds f<index>.jpg reference frames (549x976), recorded live or extracted
+from a video. The frame index / fps is the clock the readers see; for video
+frame folders --fps is the video's fps. CR_ENGINE=<engine root> selects another engine
+build. DEFAULT_FLAGS is the production driver flag set.
 """
 from __future__ import annotations
 
@@ -68,7 +65,7 @@ class Pipeline:
         L = D.L
         self.L = L
         self.detector = L.Detector(L.DECK)
-        from live.deck_hand import DeckHandDetector  # driver swapped in the alt-art class
+        from live.deck_hand import DeckHandDetector  # the driver has swapped in the alt-art class
         pool = Path(L.__file__).resolve().parent.parent / "config" / "templates" / "deck_pool_hog26"
         self.detector.card_detector = DeckHandDetector(list(L.DECK), pool)
         costs, _ = L.deck_costs(L.DECK)
@@ -121,10 +118,11 @@ _LOG = {"opp": None, "n": 0}
 
 
 def _opp_log_new(opp):
-    """OPP.log entries added since the last record (a fresh OppModel per match):
-    the fused plays the driver feeds its mirror / elixir (watch + YOLO + spells,
-    and late identifications as `late_id_t` entries). `opp_plays` below is only
-    the YOLO tracker's births (OppPlayDetector.plays), kept for older readers."""
+    """OPP.log entries added since the last record (a fresh OppModel per match).
+
+    These are the fused plays the driver feeds its mirror and elixir tracker. The
+    `opp_plays` field below holds only the YOLO tracker's births.
+    """
     if opp is None or not hasattr(opp, "log"):
         return None
     if _LOG["opp"] is not opp:

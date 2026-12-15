@@ -3,7 +3,7 @@ off by default; the privileged critic never changes what the policy net sees and
 its first update is the update without it; the layer reaches the workers and its
 strength range can be widened while the run goes on.
 
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m pytest training/tests/test_sim2real_trainer.py -q
+    scripts/sim_env.sh .venv/bin/python -m pytest training/tests/test_sim2real_trainer.py -q
 
 Same data needs as test_ppo_pool.py; skipped without them.
 """

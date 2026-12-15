@@ -1,13 +1,17 @@
-"""live_ppo/cloaked_gate.py (2026-11-27). Run:
-CR_P0088=<the live switches> .venv/bin/python -m pytest -q live_ppo/test_cloaked_gate.py
-The synthetic cases need no engine; the last two measure the reveal rule from the engine."""
+"""Tests for live_ppo/cloaked_gate.py, the reveal gate for cloaked Ghost detections.
+
+    CR_P0088=<live switches> .venv/bin/python -m pytest -q live_ppo/test_cloaked_gate.py
+
+The synthetic cases need no engine; the last two measure the reveal rule in the engine.
+"""
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
-REPO = str(__import__("pathlib").Path(__file__).resolve().parents[1])
-ENG = os.environ.get("CR_ENGINE") or REPO + "/build/gen2_k/engine"
+REPO = str(Path(__file__).resolve().parents[1])
+ENG = os.environ.get("CR_ENGINE") or REPO + "/engine"
 sys.path[:0] = [ENG + "/perception", ENG, ENG + "/python_ai", REPO + "/live_ppo"]
 
 import cloaked_gate as G  # noqa: E402
@@ -23,7 +27,7 @@ def _box(x, y, side=1, tf=True):
 
 
 def _walk(t0, t1, x, y0, vy):
-    """frames (t, x, y) from t0 to t1, moving vy tiles a second along y"""
+    """Frames (t, x, y) from t0 to t1, moving vy tiles a second along y."""
     n = int(round((t1 - t0) / DT))
     return [(round(t0 + i * DT, 3), x, y0 + vy * i * DT) for i in range(n)]
 
@@ -43,8 +47,8 @@ def test_deploy_then_walk_is_never_shown():
 
 
 def test_still_beside_a_target_from_landing_waits_for_deploy_and_window():
-    # a ghost dropped in range is cloaked while deploying (the simulator: deploy 1.0 s, first
-    # hit 0.6 s later); the gate shows it once a whole still window lies after the deploy
+    # a ghost dropped in range is cloaked while deploying (1.0 s, first hit 0.6 s later in the
+    # simulator); the gate shows it once a whole still window lies after the deploy
     g = G.RevealGate(deploy=1.0)
     res = _run(g, _walk(0.0, 4.0, 3.0, 9.0, 0.0))
     first = _shown_times(res)[0]
@@ -115,7 +119,6 @@ def test_log_is_the_last_frame():
     assert len(g.log) == 1 and set(g.log[0]) == {"tile", "side", "age", "hit", "shown"}
 
 
-# ---------------------------------------------------------------- engine
 @pytest.fixture(scope="module")
 def PE():
     from python_ai.models import perception_encoder as pe  # noqa: PLC0415
@@ -123,8 +126,9 @@ def PE():
 
 
 def _ghost_trace(PE, cid):
-    """Ghost (team 0) walks to an enemy Elixir Collector (never attacks) beside our left
-    Princess Tower and hits it until it falls. Per tick: (tick, attacked, targetable)."""
+    """A Ghost (team 0) hits an enemy Elixir Collector, which never attacks, until it falls.
+
+    Returns (tick, attacked, targetable) per tick."""
     env = PE._E(PE._PROBE_DECK, PE._PROBE_DECK)
     env.reset()
     env.inject(99, 3.0, 11.0, 1)
@@ -154,7 +158,7 @@ def test_engine_reveals_from_first_hit_until_reveal_s_after_last(PE, cid):
     last = max(t for t in hits if t < cloak)
     assert len([t for t in hits if t < cloak]) >= 2
     assert all(v for t, _, v in tr if hits[0] <= t < cloak)
-    assert cloak - last == round(G.REVEAL_S * 10)      # 18 ticks: patch 0040
+    assert cloak - last == round(G.REVEAL_S * 10)      # 18 ticks
 
 
 @pytest.mark.parametrize("cid", G.CLOAKED_CARDS)

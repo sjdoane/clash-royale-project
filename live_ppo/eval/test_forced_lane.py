@@ -1,16 +1,9 @@
-"""live_ppo/forced_lane.py and driver --forced-lane: where a --leak-floor forced play may go.
+"""Tests for live_ppo/forced_lane.py and driver --forced-lane.
 
-    .venv/bin/python -m pytest -q live_ppo/eval/test_forced_lane.py
-
-Live 20261127-115232 (runs/live_1127pm/AUDIT.md E17, E29; LIVE_FIXES.md): the leak floor forced
-plays into the lane away from the threat. --forced-lane (default off) restricts only the tile of a
-forced decision: the threatened lane's half, or behind the King with no threat.
-
-Part 1 (no engine): the rule on synthetic observations with a hand-built Layout of the gen2_l
-geometry. Part 2 (skipped without the engine bindings): layout_from_engine() equals that Layout.
-Part 3: the driver with the flag off installs nothing (source checks plus the wrapper's
-pass-through), so off is bit-identical. Part 4 (skipped without the dumped observations): the 13
-forced decisions of 20261127-115232 get the lanes LIVE_FIXES.md reports.
+--forced-lane restricts the tile of a --leak-floor forced play to the threatened lane's
+half, or behind the King when there is no threat. Covered: the rule on synthetic
+observations, layout_from_engine() against a hand-built Layout, the driver installing
+nothing with the flag off, and the lanes chosen for recorded forced decisions.
 """
 from __future__ import annotations
 
@@ -31,7 +24,7 @@ DRIVER = REPO / "live_ppo" / "driver.py"
 RUN = REPO / "runs" / "live" / "20261127-115232"
 DEMO = REPO / "runs" / "live_1127pm" / "forced_lane_demo.json"
 
-# perception/geometry.load_geometry() of build/gen2_l/engine, ARENA_CENTER_X, CH_COUNT 9 -> enemy 10
+# perception/geometry.load_geometry() of the engine; enemy count channel is CH_COUNT 9 + 1
 LAY = FL.Layout(width=18, height=34, center_x=8.5, river_y_end=17.5, king=(8.5, 2.5),
                 princess_left=(3.0, 6.0), princess_right=(14.0, 6.0), enemy_count_channel=10)
 PLANE = LAY.width * LAY.height
@@ -50,8 +43,6 @@ def cells(mask):
     ys, xs = np.nonzero(np.asarray(mask).reshape(LAY.height, LAY.width))
     return {(int(x), int(y)) for x, y in zip(xs, ys)}
 
-
-# ---------------------------------------------------------------- part 1: the rule
 
 def test_no_threat_goes_behind_the_king():
     lane, thr, dist = FL.choose(obs_with(), LAY)
@@ -131,10 +122,8 @@ def test_restrict_torch():
     assert fb and m is far
 
 
-# ---------------------------------------------------------------- part 2: engine geometry
-
 def test_layout_from_engine_matches():
-    eng = Path(os.environ.get("CR_ENGINE") or (REPO / "build" / "gen2_l" / "engine"))
+    eng = Path(os.environ.get("CR_ENGINE") or (REPO / "engine"))
     for p in (eng / "python_ai", eng / "perception", eng):
         if str(p) not in sys.path:
             sys.path.insert(0, str(p))
@@ -143,8 +132,6 @@ def test_layout_from_engine_matches():
     got = FL.layout_from_engine()
     assert got == LAY
 
-
-# ---------------------------------------------------------------- part 3: off = identical
 
 def _driver_tree():
     return ast.parse(DRIVER.read_text())
@@ -162,9 +149,8 @@ def test_flag_is_store_true_default_off():
 
 
 def test_wrapper_installed_only_under_the_flag():
-    """The only places that install the wrapper or set FORCED_LANE sit under `if ours.forced_lane:`;
-    FORCED_LANE starts None, and decide() touches _FL only when FORCED_LANE is set (its finally
-    resets _FL["region"] to None, its default)."""
+    """The wrapper is installed and FORCED_LANE set only under `if ours.forced_lane:`, and
+    _FL["region"] is set only when FORCED_LANE is not None."""
     tree = _driver_tree()
     parents = {}
     for node in ast.walk(tree):
@@ -201,8 +187,7 @@ def test_wrapper_installed_only_under_the_flag():
 
 
 def test_wrapper_passes_through_without_a_region():
-    """_ForcedLaneLegal, lifted from driver.py: with _FL['region'] None (always, flag off) get()
-    returns the inner mask object itself."""
+    """driver._ForcedLaneLegal.get() returns the inner mask object itself while _FL['region'] is None."""
     torch = pytest.importorskip("torch")
     tree = _driver_tree()
     src = [ast.unparse(n) for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_ForcedLaneLegal"]
@@ -219,8 +204,6 @@ def test_wrapper_passes_through_without_a_region():
     assert w.get(2) is inner[2] and ns["_FL"]["info"]["fallback"] is True
 
 
-# ---------------------------------------------------------------- part 4: the recorded decisions
-
 def test_recorded_forced_decisions():
     if not (RUN / "obs.f32").exists() or not DEMO.exists():
         pytest.skip("recorded observations or the demo summary missing")
@@ -232,4 +215,4 @@ def test_recorded_forced_decisions():
         if (r.get("v3") or {}).get("forced_play"):
             got[r["frame"]] = FL.choose(obs[i], LAY)[0]
     assert got == want
-    assert got[8450] == "L" and got[13694] == "K"        # E17 (Ice Golem), E29 (Log)
+    assert got[8450] == "L" and got[13694] == "K"

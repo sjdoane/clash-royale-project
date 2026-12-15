@@ -1,15 +1,12 @@
 """The decks our live opponents really played (official battle log) added to the meta deck pool.
 
-    CR_ENGINE=$PWD/build/gen2_g/engine .venv/bin/python -m training.live_decks_pool [--share 0.2]
-        [--base data/decks/meta_api_pool.json] [--out data/decks/meta_api_pool_live.json]
+    CR_ENGINE=<engine tree> .venv/bin/python -m training.live_decks_pool [--share 0.2]
 
 The clone and teacher opponents draw `meta_share` of their episodes from a deck pool by count
-(training/pool_env.py). The base pool is the top-1000 ladder; the players Sam's bot meets in friendlies play
-other decks (Electro Giant, Golem, Mirror + Clone, ...). Every opponent deck of the battle log goes in, each
-with the same count, sized so that together they are `--share` of the pool's draws. Decks of the held-out
-live session (training/live_sessions.json, split "val") are left out: those matches are evaluation opponents.
-A form the engine lacks, or one the slot rules refuse, falls back to the base card (as in
-training/live_ghost_build.py); a deck with a card the engine lacks is skipped and listed.
+(training/pool_env.py). The base pool is the top ladder; live opponents play other decks. Every opponent
+deck of the battle log goes in with the same count, sized so that together they are `--share` of the draws.
+Decks of held-out live matches are left out. A form the engine lacks, or one the slot rules refuse, falls
+back to the base card; a deck with a card the engine lacks is skipped and listed.
 """
 import argparse
 import collections

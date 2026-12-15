@@ -1,27 +1,21 @@
 #!/usr/bin/env python3
-"""What the observation v2 tail (live_ppo/obs_tail.py) would have shown of the
-OPPONENT's plays during a recorded live run, and how that compares with truth.
+"""Replay a recorded live run through the opponent-play reader and the
+observation tail (live_ppo/obs_tail.py), and optionally score it against labels.
 
-    tail_replay.py runs/live/20261120-185026 [--labels live_ppo/eval/labels_opp_plays_live_20261120-185026.json]
+    tail_replay.py RUN_DIR [--labels live_ppo/eval/labels_opp_plays_*.json]
                    [--out FILE.json] [--names all|spells|none]
 
-No phone, no driver, no capture: the run's recorded frames (raw/f*.jpg), its
-live detector boxes (raw.yolo.jsonl, confidence >= 0.35 as the driver feeds
-them) and the recording's own clock (frames.jsonl since_match_start_s) go
-through opp_plays.OppModel exactly as driver.py wires it (spells + deploy
-stopwatches + evidence rules), and through obs_tail.LiveTail.see_opp. For each
-play the reader produced: when its stopwatch / sprite was first seen (t), when
-it first showed in the tail (seen_t; with early reveal that is the frame the
-stopwatch is first held), when its card was first named in the tail (known_t),
-which card, and the engine tile.
+Offline: reads the run's frames (raw/f*.jpg), detector boxes (raw.yolo.jsonl,
+conf >= 0.35 as the driver uses) and clock (frames.jsonl since_match_start_s),
+and wires opp_plays.OppModel and obs_tail.LiveTail.see_opp as driver.py does.
+Per reader play it reports first sighting (t), first appearance in the tail
+(seen_t), first card name in the tail (known_t), card and engine tile.
 
-With --labels (schema of the other labels_opp_plays_*.json; t in the recording
-clock, tile_engine in engine board tiles) the plays are matched one to one
-(Hungarian on |dt| / 2.5 s + distance / 6 tiles; a spell only to a spell; a
-thrown spell on time alone, its reported point moves) and scored per category:
-miss rate, false plays, delay to first showing, delay to the card name, card
-confusion, tile error. Those numbers are what training/obs_noise.TailNoise is
-set from (match 2 only; the held-out and test videos are not used).
+With --labels (t in the recording clock, tile_engine in engine tiles) plays are
+matched one to one by Hungarian assignment on |dt| / 2.5 s + distance / 6 tiles
+(spells only to spells, thrown spells on time alone) and scored per category:
+misses, false plays, delays, card confusions, tile error. These numbers set
+training/obs_noise.TailNoise.
 """
 from __future__ import annotations
 
@@ -63,7 +57,7 @@ def replay(run: Path, names="all", early=True, match=None):
         Y[r["frame"]] = [d for d in r["dets"] if d["conf"] >= DET_CONF]
     model = O.OppModel(TRAIN_DECK, spells=True, state=False, watch=True)
     tail = obs_tail.LiveTail(E, names=names, early=early)
-    seen: dict = {}                     # id(reader play) -> row
+    seen: dict = {}                     # id(reader play): row
     emitted: set = set()
     order = []
     clock = []
@@ -100,7 +94,7 @@ def replay(run: Path, names="all", early=True, match=None):
                                     land.side, round(land.p_side, 3), o.x, o.y])
             if any(q is p for q in tail._pending):
                 row["last_pending"] = t
-        vec = tail.build(t)             # the tail is built on every frame, as live
+        vec = tail.build(t)             # built on every frame, as in the live loop
         assert vec.shape == (V.TAIL_SIZE,)
     emitted |= {id(p) for p in model._wdone}
     out = []
@@ -126,7 +120,6 @@ def replay(run: Path, names="all", early=True, match=None):
                         for t, why, xy in model.dropped]}
 
 
-# ---------------------------------------------------------------- scoring ---
 def _norm(s):
     return "".join(ch for ch in str(s).lower() if ch.isalnum())
 
@@ -160,14 +153,13 @@ def match_plays(gt, pr):
 
 
 def side_of_engine_x(x):
-    """left | king | right third of the board (spell_flight.SIDE_X)."""
+    """Left, king or right third of the board (as spell_flight.SIDE_X)."""
     return "left" if x < 5.75 else ("right" if x > 11.25 else "king")
 
 
 def _flight(g, p):
-    """A thrown spell's in-flight estimate against its label: when the side
-    was first in the tail and whether it was right, the tile error then and
-    0.5 / 1.0 / 2.0 s after the throw, the error of the predicted impact."""
+    """Score a thrown spell's in-flight estimate against its label: side
+    timing and correctness, tile error at 0.5 / 1.0 / 2.0 s, impact-time error."""
     land = p.get("land") or []
     if g["cat"] != "spell" or not land or g.get("tile_engine") is None:
         return {}
@@ -193,10 +185,10 @@ def _q(a, qs=(10, 50, 90)):
 
 
 def score(result, labels, minutes=None):
-    """Per-category numbers of the reader's plays against the labels. A held
-    stopwatch the reader later dropped (`retracted`) is not a play; the time it
-    stood in the tail is reported apart. Times are relative to the labelled
-    play time (first frame of the stopwatch / of the thrown sprite)."""
+    """Per-category scores of the reader's plays against the labels.
+
+    Retracted plays (a held stopwatch later dropped) are not counted as plays and
+    are reported separately. Times are relative to the labelled play time."""
     gt = [dict(g) for g in labels["plays"]]
     pr = [p for p in result["plays"] if not p["retracted"]]
     pairs = match_plays(gt, pr)

@@ -1,9 +1,9 @@
-"""The gen-1 checkpoint adapter (training/obs_compat.py): layout, scaling, and
-agreement with the gen-1 engine itself.
+"""The adapter that runs older-network checkpoints on the current engine
+(training/obs_compat.py): layout, scaling, and agreement with the older engine.
 
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m pytest training/tests -q
+    scripts/sim_env.sh .venv/bin/python -m pytest training/tests -q
 
-Needs the gen-2 engine (skipped otherwise). The comparison with the gen-1
+Needs the current engine (skipped otherwise). The comparison with the older
 engine runs engine/ in a second Python process (skipped when it cannot be
 imported); the checkpoint tests are skipped when remote_results/ is absent.
 """
@@ -19,10 +19,10 @@ from training import common as C  # noqa: F401  (sets CLASH_DECK first)
 from training import obs_compat as OC
 
 CE = C.CE
-pytestmark = pytest.mark.skipif(not OC.IS_GEN2, reason="the adapter is for the gen-2 engine")
+pytestmark = pytest.mark.skipif(not OC.IS_GEN2, reason="the adapter is for the current engine")
 CKPTS = [os.path.join(C.REPO, "remote_results", n)
          for n in ("bc_hog26.pth", "ppo_league26_ep138708.pth")]
-G1_EXTRA, G1_CYCLE = 13597, 13607          # gen-1 offsets (engine/include/core/ClashEnv.h)
+G1_EXTRA, G1_CYCLE = 13597, 13607          # older-engine offsets (engine/include/core/ClashEnv.h)
 
 
 def _dump(weights=()):
@@ -60,7 +60,7 @@ def _dump(weights=()):
 
 @pytest.fixture(scope="module")
 def gen1(tmp_path_factory):
-    """_dump() from the gen-1 engine (engine/), in its own process."""
+    """_dump() from the older engine (engine/), in its own process."""
     path = str(tmp_path_factory.mktemp("gen1") / "obs.npz")
     have = [p for p in CKPTS if os.path.exists(p)]
     env = {k: v for k, v in os.environ.items() if k not in ("CR_ENGINE", "PYTHONPATH", "CLASH_DECK")}
@@ -73,7 +73,7 @@ def gen1(tmp_path_factory):
     res = subprocess.run([sys.executable, "-c", code, path] + have, cwd=C.REPO, env=env,
                          capture_output=True, text=True)
     if res.returncode != 0:
-        pytest.skip("gen-1 engine (engine/) not usable: " + res.stderr[-300:])
+        pytest.skip("older engine (engine/) not usable: " + res.stderr[-300:])
     return dict(np.load(path)), have
 
 
@@ -118,7 +118,7 @@ def test_tower_values_keep_the_fraction_and_dead_towers_read_zero():
     obs = _fresh()
     ad = OC.Adapter()
     ex = CE.EXTRA_SCALARS_START
-    # (cell in the building plane, tower scalar, gen-1 full value) for the 6 towers.
+    # (cell in the building plane, tower scalar, older-engine full value) for the 6 towers.
     for cell, scalar, full in ad.towers:
         o = obs.copy()
         assert o[cell] == pytest.approx(1.0) and o[scalar] == pytest.approx(1.0)
@@ -147,7 +147,7 @@ def test_level_and_opponent_state_sections_are_dropped():
 
 
 def test_cycle_block_is_unfolded_for_the_opponents_deck():
-    evo = 125                                   # evo:Skeletons, in the gen-1 registry
+    evo = 125                                   # evo:Skeletons, in the older registry
     face = int(C.E.face_card_id_of(evo))
     assert face != evo and face < 185
     obs = _fresh()
@@ -175,12 +175,12 @@ def test_adapted_observation_equals_the_gen1_engines(gen1):
     for key in ("t1_0", "t1_1", "t41_0"):
         a, b = ad(g2[key]), g1[key]
         diff = np.flatnonzero(np.abs(a - b) > 1e-6)
-        # Only our own elixir: gen 2 regenerates 1/28 per tick, gen 1 0.035.
+        # Only our own elixir: the current engine regenerates 1/28 per tick, the older one 0.035.
         assert set(diff.tolist()) <= {elixir}, (key, diff[:10])
         ticks = 1 if key.startswith("t1_") else 41
         assert (a[elixir] - b[elixir]) * 10 == pytest.approx(ticks * (1 / 28 - 0.035), abs=2e-5)
     # Without the opponent's deck the Evolution/Hero plays stay folded on their
-    # face cards: the cycle block differs from gen 1 (two blocks, two cells each).
+    # face cards: the cycle block differs from the older engine's (two blocks, two cells each).
     a = OC.Adapter()(g2["t1_0"])
     assert len(np.flatnonzero(np.abs(a - g1["t1_0"])[G1_CYCLE:] > 1e-6)) in (2, 4)
 
@@ -188,7 +188,7 @@ def test_adapted_observation_equals_the_gen1_engines(gen1):
 def test_checkpoints_load_strictly_and_run():
     have = [p for p in CKPTS if os.path.exists(p)]
     if not have:
-        pytest.skip("no gen-1 checkpoints in remote_results/")
+        pytest.skip("no older-network checkpoints in remote_results/")
     obs = torch.as_tensor(_fresh()).unsqueeze(0)
     for path in have:
         pol, info = OC.load_policy(path)
@@ -216,7 +216,7 @@ def test_checkpoints_load_strictly_and_run():
 def test_gen1_policy_gives_the_gen1_engines_logits(gen1):
     g1, have = gen1
     if not have:
-        pytest.skip("no gen-1 checkpoints in remote_results/")
+        pytest.skip("no older-network checkpoints in remote_results/")
     g2 = _dump(have)
     for k, path in enumerate(have):
         assert np.allclose(g1[f"card{k}"], g2[f"card{k}"], atol=1e-5, equal_nan=True), path

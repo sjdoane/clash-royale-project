@@ -1,21 +1,18 @@
 """Shared setup for everything in training/: paths, the deck, engine imports.
 
-Import this module FIRST (before numpy/torch): it sets CLASH_DECK and the
-engine's import path, and `python_ai` caps OpenBLAS threads at import.
-
-Nothing here edits engine/; engine modules are imported read-only from
-engine/python_ai via sys.path.
+Import this module before numpy/torch: it sets CLASH_DECK and the engine's
+import path, and `python_ai` caps OpenBLAS threads at import.
 """
 import os
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-#: CR_ENGINE picks another engine tree, e.g. build/gen2/engine (a copy of engine/
-#: with patches/pending applied). live_ppo/driver.py reads the same variable.
+#: CR_ENGINE picks another engine tree (a patched copy of engine/).
+#: live_ppo/driver.py reads the same variable.
 ENGINE = os.path.abspath(os.environ.get("CR_ENGINE") or os.path.join(REPO, "engine"))
 TRAINING = os.path.join(REPO, "training")
 
-#: The Hog 2.6 evo/hero list (TRAINING_PLAN.md section 1). Ids 125,168,129,15,40,72,33,7.
+#: The Hog 2.6 deck with its Evolution and Hero forms.
 HOG26_DECK = "125,168,129,15,40,72,33,7"   # = evo:skeletons,hero musketeer,evo:cannon,hog rider,ice golem,ice spirit,the log,fireball
 os.environ.setdefault("CLASH_DECK", HOG26_DECK)
 
@@ -40,9 +37,9 @@ NOOP = HAND_SIZE
 SPATIAL_SIZE = CE.NUM_CHANNELS * BOARD_H * BOARD_W
 EXTRA = CE.EXTRA_SCALARS_START          # 0 time | 1-2 spend | 3-5 own K/L/R | 6-8 enemy | 9 mult/3
 MAX_BUILDING_HP = float(CE.MAX_BUILDING_HP)
-#: Engine UPSTREAM item 44 (gen 2): each tower scalar is hp over THAT tower's own
-#: max, so 1.0 is full at any level. Older engines write hp / MAX_BUILDING_HP.
-#: Detected by the level section the same patch adds.
+#: Newer engines write each tower scalar as hp over that tower's own max, so 1.0
+#: is full at any level; older ones write hp / MAX_BUILDING_HP. The level section
+#: of the observation marks the newer engines.
 TOWER_OBS_OWN_MAX = hasattr(CE, "LEVEL_START")
 MAX_MATCH_ELIXIR = float(CE.MAX_MATCH_ELIXIR)
 MAX_ELIXIR_MULT = float(E.MAX_ELIXIR_MULTIPLIER)

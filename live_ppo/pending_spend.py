@@ -1,45 +1,27 @@
-"""Our own spend that the HUD digit does not show yet (driver flag --pending-spend, default off).
+"""Our own spend that the HUD elixir digit does not show yet (driver flag --pending-spend).
 
-The problem (runs/live_1128/AUDIT.md s5, audit/stale_spend.txt): after one of our plays the HUD's
-elixir digit shows the old value for a few tenths of a second, so a second card chosen 0.5 s later
-sees elixir that is already gone, and the game refuses it (7 of the 9 plays that never landed in
-20261128-032831). PlayWatch.owed() was meant to cover that window, but its "the bar has dropped"
-test reads one board: the drop animation flashes the digit to 0 for one frame (152 single-frame
-flashes in that session, never two frames), e_max - 0 >= cost - 1 marks the play paid, and the
-digit then shows the old value again (4, 4, ... then 1) with nothing subtracted.
+After one of our plays the digit shows the old value for a few tenths of a second, so a
+second card chosen shortly after sees elixir that is already gone and the game refuses
+it. The drop animation also flashes the digit to 0 for single frames, so one low
+reading is not a drop.
 
-The rule here, for each spend (a card placement or a Hero ability press) issued at time t with
-cost c:
+For each spend (a card placement or Hero ability press) issued at t with cost c:
 
-  ref        the newest board captured at or before t: its capture time and the policy's elixir
-             on it before any owed is taken off (the --elixir-est estimate, else the reading).
-  without    the HUD value we would expect now if this spend had never happened:
-                 min(10, ref_est + RATE * mult * (now - ref_t))  -  (costs of our other spends
-                 whose drop was seen after ref)
-             i.e. regeneration since t is counted, and so are our other plays' drops, so neither
-             regeneration nor a stacked play is taken for this one (no double counting).
-  dropped    the digit on this board is <= floor(without) - max(1, c - 1): at least c - 1 below
-             (the digit is whole numbers and sometimes shows a partial drop first, 5 -> 4 -> 1;
-             a 1-cost card needs 1).
-  cleared    dropped on CONFIRM (2) readings in a row (a one-frame 0 flash is not a drop), or
-             TIMEOUT_S (2.5 s) after t, or the spend's tracker says it failed (the card never
-             left its slot / came back; the ability press did not register).
-  owed       sum of c over spends not cleared, leaving out a spend whose drop shows on this very
-             board (the first of the two readings: the estimate already has it).
-  credit     "model" (default): owed is also at most est - M, M = the elixir the spends leave when
-             each is taken on its issue, counted from the oldest pending spend's reference board
-             (its elixir, regeneration in between, capped at 10 at each step; spends shown after
-             that board subtracted). The digit often shows a partial drop first (5 -> 4 for a
-             4-cost): est is then 1 lower already, and subtracting all of c would take that 1
-             twice. "full": the sum above only (the brief's literal rule).
+  ref        the newest board captured at or before t, with the policy's elixir on it
+  without    the HUD value expected now had the spend never happened: ref elixir plus
+             regeneration since, minus our other spends whose drop was seen after ref
+  dropped    the digit is <= floor(without) - max(1, c - 1); the digit sometimes shows
+             a partial drop first
+  cleared    dropped on CONFIRM readings in a row, or TIMEOUT_S after t, or the spend's
+             tracker says it failed
+  owed       sum of c over spends not cleared
+  credit     "model" (default) also caps owed at est - M, where M is the elixir left if
+             each spend was taken at its issue, so a partial drop is not counted twice;
+             "full" uses the plain sum
 
-The driver subtracts `owed` from the policy's elixir (floored at 0) in place of PlayWatch.owed() +
-AbilityWatch.owed(), so it reaches the observation's elixir scalar and, through it, the
-affordability mask (and the --afford-project / --leak-floor rules built on it).
-
-Times are one clock (the driver uses perf_counter: issue times and board capture times). Pure
-Python, no engine import: tested in eval/test_pending_spend.py, replayed on a recorded session by
-eval/pending_spend_replay.py.
+The driver subtracts `owed` from the policy's elixir (floored at 0), so it reaches the
+observation and the affordability mask. All times are on one clock (perf_counter).
+Pure Python, tested in eval/test_pending_spend.py.
 """
 from __future__ import annotations
 
@@ -48,7 +30,7 @@ import threading
 from collections import deque
 from dataclasses import dataclass, field
 
-RATE_1X = 1.0 / 2.8      # elixir per second at 1x (engine ELIXIR_REGEN_RATE 1/28 per tick, 10 ticks/s)
+RATE_1X = 1.0 / 2.8      # elixir per second at 1x (engine regen 1/28 per tick, 10 ticks/s)
 CAP = 10.0
 
 
@@ -89,14 +71,13 @@ class PendingSpend:
         self._lock = threading.Lock()
         self.stats = {"spends": 0, "dropped": 0, "timeout": 0, "failed": 0, "lags": []}
 
-    # ---------------------------------------------------------------- one board
     def board(self, t, digit, est, mult=1.0, spends=()) -> float:
         """Fold one board in and return what is owed on it.
 
         t: capture time; digit: the HUD's integer reading (None: not read); est: the policy's
         elixir on this board before any owed (the estimate, or the reading); mult: regeneration
-        multiplier (1, 2, 3); spends: every recent spend as (key, t_issue, cost, label, failed),
-        cost None for one that was not sent (dry run) -- those are ignored."""
+        multiplier (1, 2, 3); spends: every recent spend as (key, t_issue, cost, label, failed).
+        A cost of None marks a spend that was not sent (dry run); it is ignored."""
         with self._lock:
             t = float(t)
             dg = None if digit is None else float(digit)
@@ -164,7 +145,7 @@ class PendingSpend:
                 if s.n_drop == 0:
                     owed += s.cost
             # 3b. "model" credit: never more than the elixir the spends leave, counted from the
-            # oldest pending spend's reference board (a partial drop 5 -> 4 is not taken twice)
+            # oldest pending spend's reference board, so a partial drop is not taken twice
             pend = [s for s in order if s.state == "pending"]
             if self.credit == "model" and pend and es is not None and pend[0].ref_est is not None:
                 owed = min(owed, max(0.0, es - self._model(pend[0], t, mult, order)))
@@ -177,9 +158,8 @@ class PendingSpend:
             return owed
 
     def owed(self, spends=()) -> float:
-        """What is owed on the newest board (what the driver takes off the policy's elixir), plus
-        the cost of any spend in `spends` (same tuples as board()) issued since and not registered
-        yet: it is registered, with its reference board, by the next board()."""
+        """What is owed on the newest board, plus the cost of any spend in `spends` (same tuples
+        as board()) not registered yet; the next board() registers it."""
         with self._lock:
             now = self._last[0] if self._last else None
             extra = 0.0
@@ -214,7 +194,6 @@ class PendingSpend:
                 + (f" (median {med:.2f} s, max {lags[-1]:.2f} s after the issue)" if lags else "")
                 + f", timed out {st['timeout']}, failed {st['failed']}")
 
-    # ---------------------------------------------------------------- helpers
     def _set_ref(self, s, t, es, dg):
         """The newest board captured at or before the issue (this one if it is)."""
         if t <= s.t:
@@ -235,10 +214,12 @@ class PendingSpend:
         return min(CAP, s.ref_est + regen) - other
 
     def _model(self, s1, t, mult, order) -> float:
-        """The elixir now if every spend since s1's reference board was taken on its issue:
-        that board's elixir, less the spends issued before it and shown after it, then each
-        later spend (pending or shown, not failed) taken at its issue with regeneration in
-        between, capped at 10 at every step."""
+        """The elixir now if every spend since s1's reference board was taken at its issue.
+
+        Starts from that board's elixir less the spends issued before it and shown after it,
+        then takes each later spend that has not failed at its issue, with regeneration in
+        between, capped at 10 at every step.
+        """
         r = self.rate * float(mult)
         e = s1.ref_est - sum(o.cost for o in order if o is not s1 and o.state == "dropped"
                              and o.t <= s1.ref_t and o.t_end is not None and o.t_end > s1.ref_t)

@@ -1,11 +1,11 @@
-"""The gen-2 opponent pool (training/pool_env.py): every opponent kind replays
+"""The opponent pool (training/pool_env.py): every opponent kind replays
 from (seed, spec), a mid-match start hands over the recorded state with the
 right hand, cycle, elixir and tail for both seats, the pool can be changed
 between episodes, and the two places the opponent network can run agree.
 
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m pytest training/tests/test_pool_env.py -q
+    scripts/sim_env.sh .venv/bin/python -m pytest training/tests/test_pool_env.py -q
 
-Needs the ghost cache (data/ghost/v1) and the two gen-1 checkpoints in
+Needs the ghost cache (data/ghost/v1) and the two older-network checkpoints in
 remote_results/; skipped without them.
 """
 import hashlib
@@ -84,7 +84,6 @@ def _episode(env, seed, spec=None, steps=70, driver=None):
     return h.hexdigest(), trace, first
 
 
-# ------------------------------------------------------------ determinism ---
 @pytest.mark.parametrize("kind,mid", CASES)
 def test_an_episode_replays_from_seed_and_spec(kind, mid):
     env = _env(seed=3)
@@ -136,7 +135,6 @@ def test_auto_resets_follow_one_seeded_stream():
     assert s1 != [e3.reset()[1]["episode_seed"] for _ in range(3)]
 
 
-# ----------------------------------------------------------- the pool draw ---
 def test_the_draw_follows_the_weights_and_the_mid_match_share():
     env = _env(seed=3)
     n = 3000
@@ -184,7 +182,6 @@ def test_set_pool_changes_weights_and_checkpoints_at_the_next_reset():
     assert env.reset()[1]["opp_kind"] == P.TEACHER
 
 
-# --------------------------------------------------------- mid-match start ---
 def _recent(done, now_tick, k):
     """What the tail should show of a Script's executed plays: newest first."""
     face = obs_v2.book(C.E).face
@@ -289,7 +286,6 @@ def test_mid_match_start_hands_over_hand_cycle_elixir_and_tail(driver):
     assert known >= 4
 
 
-# ------------------------------------------------------- privileged vector ---
 def test_privileged_vector_is_fixed_length_and_true():
     env = _env(seed=3)
     for kind in ("ghost", "teacher", "self"):
@@ -318,7 +314,6 @@ def test_privileged_vector_is_fixed_length_and_true():
         assert pv[P.PRIV["units"]].sum() > 0
 
 
-# ------------------------------------------ where the opponent network runs ---
 @pytest.mark.parametrize("kind,mid", [("clone", False), ("clone", True), ("self", False)])
 def test_main_process_inference_plays_the_same_match(kind, mid):
     worker = _env(seed=3)
@@ -382,7 +377,6 @@ def test_vector_env_reports_the_opponent_and_takes_a_new_pool():
         envs.close()
 
 
-# ------------------------------------------------------ ability slots ---
 class _SlotNet:
     """The ability-head routing of training/net_v3.py and nothing else: one
     generic head per engine slot, of which step_lstm_and_card returns those of
@@ -427,9 +421,8 @@ def _slot_policy():
 def test_an_opponent_network_presses_the_ability_of_the_deck_it_holds():
     """A clone / past-self opponent on a deck with a Champion or Hero in BOTH
     slots drives both, each with its own head; on a deck with none, neither.
-    The net is loaded for our deck (slot 1 only), and configure() used not to
-    tell it otherwise: slot 2 was never pressed (0 presses in 24 measured
-    matches on two-Hero decks against a human 1.1 a match)."""
+    The net is loaded for our deck (slot 1 only); configure() moves it to the
+    opponent deck's slots."""
     import torch
     pol = _slot_policy()
     obs, ready = torch.zeros(3, 8), torch.ones(3, 2, dtype=torch.bool)
@@ -454,11 +447,10 @@ def test_an_opponent_network_presses_the_ability_of_the_deck_it_holds():
     assert not pol.act(obs, pol.state(3), ready)[3].any()   # head 1 holds
 
 
-# ------------------------------------------------------- the lagged teacher ---
 def test_a_lagged_teacher_lands_its_cards_after_the_act_delay_and_replays():
     plain = _env(seed=3)
     s = _seed_for(plain, "teacher", False, rung=10)
-    assert "lag" not in plain._draw(random.Random(s + 104729))         # share 0: the old stream stands
+    assert "lag" not in plain._draw(random.Random(s + 104729))         # share 0: no lag is drawn
     env = _env(seed=3, pool={"weights": {"ghost": 0.0, "clone": 0.0, "teacher": 1.0, "self": 0.0},
                              "teacher": {"lag_share": 1.0}})
     s = _seed_for(env, "teacher", False, rung=10)
@@ -490,7 +482,6 @@ def test_a_lagged_teacher_lands_its_cards_after_the_act_delay_and_replays():
     assert (d1, t1) == (d2, t2)
 
 
-# ------------------------------------------------------- building answer ---
 def test_the_building_answer_off_leaves_the_draws_and_the_match_alone():
     plain = _env(seed=3)
     off = _env(seed=3, pool={"teacher": {"build_answer_p": 0.0}})

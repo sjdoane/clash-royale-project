@@ -1,16 +1,8 @@
-"""live_ppo/spell_flight.py: where a thrown opponent spell lands, from its first sightings.
+"""Tests for live_ppo/spell_flight.py: where a thrown opponent spell lands, from its first sightings.
 
-    .venv/bin/python -m pytest -q live_ppo/eval/test_spell_flight.py
-
-  spell_flight_cases.json   the detector's sightings of every opponent Goblin Barrel,
-                            Fireball and Giant Snowball: two live runs + ten training
-                            videos (kind "live" / "train": what the model was fitted on)
-                            and three held-out videos (kind "heldout")
-
-Accuracy is ASSERTED on the fit data only. The held-out throws are run through the
-same code and must give an estimate; their accuracy is reported by
-eval_spell_flight.py and deliberately not asserted here (no number of this module
-may be chosen on them).
+spell_flight_cases.json holds detector sightings of opponent Goblin Barrels, Fireballs and
+Giant Snowballs, of kind "live" / "train" (fit data) or "heldout". Accuracy is asserted on
+fit data only; held-out throws must only produce an estimate, so no threshold is tuned on them.
 """
 from __future__ import annotations
 
@@ -39,7 +31,6 @@ def synthetic(cls, d, seconds, lag=0.1, hz=HZ, t0=50.0, noise=0.0, seed=0):
              float(y) + noise * rng.standard_normal() * F.SIGMA_Y) for a, x, y in zip(tau, cx, cy)]
 
 
-# ------------------------------------------------------------------ the model
 @pytest.mark.parametrize("cls", sorted(F.FIT))
 def test_model_leaves_the_king_tower_and_comes_down_on_the_target(cls):
     p, d = F.FIT[cls], (14.0, 5.5)
@@ -55,8 +46,7 @@ def test_model_leaves_the_king_tower_and_comes_down_on_the_target(cls):
 
 
 def test_flight_times_are_the_measured_ones():
-    """Goblin Barrel at a Princess Tower: 2.87-3.05 s by the labels of live match 2
-    (first sighting to the goblins); the simulator's 8.33 tiles/s gives 2.76 s."""
+    """Flight times match labelled matches (first sighting to landing) and the engine's speeds."""
     assert F.flight_s("goblin-barrel", (14.0, 5.5)) == pytest.approx(2.96, abs=0.1)
     assert F.flight_s("goblin-barrel", (8.5, 0.7)) == pytest.approx(3.48, abs=0.1)
     assert F.flight_s("fireball", (14.0, 5.5)) < F.flight_s("goblin-barrel", (14.0, 5.5))
@@ -75,7 +65,6 @@ def test_from_launch():
     assert not F.from_launch(3.0, 6.0)          # the goblins themselves
 
 
-# ------------------------------------------------------------------ the estimator
 def test_no_estimate_for_a_class_without_a_fit_or_one_sighting():
     pts = synthetic("goblin-barrel", (14.0, 5.5), 0.5)
     for cls in ("rocket", "arrows", "the-log", "goblin-barrel-ev1"):
@@ -91,8 +80,8 @@ TARGETS = [(14.0, 5.5), (3.0, 5.5), (8.5, 1.0), (14.0, 12.0), (3.5, 16.0)]
 @pytest.mark.parametrize("d", TARGETS)
 @pytest.mark.parametrize("lag", [0.0, 0.12, 0.25])
 def test_exact_sightings_of_the_first_half_second_give_the_side(cls, d, lag):
-    """Exact sightings still leave the launch time open (the first sighting comes up to
-    0.3 s after the throw), so the landing point is not exact; the side is."""
+    """Exact sightings of the first 0.5 s give the right side; the point is not exact because
+    the first sighting can come up to 0.3 s after the throw."""
     pts = synthetic(cls, d, 0.5, lag=lag)
     e = F.estimate(cls, pts)
     assert e.known and e.side == F.side_of(d[0])
@@ -138,8 +127,7 @@ def test_the_clock_offset_does_not_matter():
 
 
 def test_noisy_synthetic_barrels_side_within_0_6_s():
-    """300 barrels at the three towers, each sighting off by half the scatter the
-    estimator assumes (which also covers the model's own error)."""
+    """Noisy synthetic barrels at the three towers get the right side within 0.6 s."""
     right = known = 0
     targets = [(14.0, 5.5), (3.0, 5.5), (8.5, 1.0)]
     for i in range(300):
@@ -152,13 +140,12 @@ def test_noisy_synthetic_barrels_side_within_0_6_s():
     assert known >= 0.95 * 300 and right == known
 
 
-# ------------------------------------------------------------------ recorded throws (fit data)
 def test_cases_file():
     n = {(k, c): len(EV.pick(THROWS, c, (k,))) for k in ("live", "train", "heldout") for c in F.FIT}
     assert n[("live", "goblin-barrel")] == 8 and n[("train", "goblin-barrel")] == 57
     assert n[("train", "fireball")] == 43 and n[("train", "giant-snowball")] == 30
     assert all(r["kind"] in ("live", "train", "heldout") for r in THROWS)
-    # the fit's sample sizes are the fit data's, not more
+    # the fit used the fit data only
     assert F.FIT["goblin-barrel"]["n"] == 65 and F.FIT["fireball"]["n"] == 43
     held = {"uVf1EUszTIM", "iVgmnDX-GPY", "QD_1suWFNKo", "rec_dry1", "LekrcVeQjiw", "kaLMeKpsuGY"}
     for r in THROWS:
@@ -166,8 +153,7 @@ def test_cases_file():
 
 
 def test_goblin_barrel_side_is_known_within_0_6_s():
-    """The target: correct side within 0.6 s of the throw at least 95 % of the time.
-    Fit data: 64 of 65 known within 0.6 s of the first sighting, all right."""
+    """On fit data the side is known and right within 0.6 s for at least 95 % of barrels."""
     rows = EV.pick(THROWS, "goblin-barrel", FIT_KINDS)
     k = EV.known_stats(rows)
     t = np.asarray(k["t"])
@@ -199,8 +185,7 @@ def test_goblin_barrel_tile_and_time_error_fall_with_time():
 
 @pytest.mark.parametrize("cls,n,in_time", [("fireball", 43, 34), ("giant-snowball", 30, 28)])
 def test_fireball_and_snowball_side(cls, n, in_time):
-    """Faster and shorter flights: the side is still never wrong, and known within
-    0.6 s for 34 of 43 Fireballs and 28 of 30 Giant Snowballs."""
+    """Faster, shorter flights: the side is never wrong and mostly known within 0.6 s."""
     rows = EV.pick(THROWS, cls, FIT_KINDS)
     k = EV.known_stats(rows)
     assert k["n"] == n and k["known"] == n and k["right"] == k["with_truth"]
@@ -228,7 +213,6 @@ def test_noise_table_is_what_training_carries():
         assert sorted(N.READER2["flight"][name]["known_delay_s"]) == pytest.approx(t, abs=0.006)
 
 
-# ------------------------------------------------------------------ held out (run, not judged)
 def test_held_out_throws_run_through_the_same_code():
     rows = [r for r in THROWS if r["kind"] == "heldout" and not r["evolved"] and r["cls"] in F.FIT]
     assert len(rows) == 28

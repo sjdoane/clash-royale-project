@@ -1,109 +1,60 @@
 """Ghost opponents: a real player's recorded plays, replayed in the engine.
 
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m training.ghost coverage [--out evals/x.json]
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m training.ghost list --split val --faced exact --top 20
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m training.ghost play --seed 1 [--start 600]
+    scripts/sim_env.sh .venv/bin/python -m training.ghost coverage [--out evals/x.json]
+    scripts/sim_env.sh .venv/bin/python -m training.ghost list --split val --faced exact --top 20
+    scripts/sim_env.sh .venv/bin/python -m training.ghost play --seed 1 [--start 600]
 
 A player's elixir and card cycle do not depend on the other player, so the
-(card, tile, tick) sequence a human played in a recorded match can be played
-again, exactly, against any policy. What a ghost cannot do is REACT: it plays
-what it played against its real opponent, whatever we do.
+(card, tile, tick) sequence of a recorded match can be replayed exactly against
+any policy. A ghost cannot react: it plays what it played against its real opponent.
 
-Data: the cache training/ghost_data.py builds from IL_Replay (data/ghost/v1,
-every recorded 1v1, both sides, engine-independent). This module maps it onto
-whichever engine `training.common` loaded, with the BC pipeline's mapping
-(video_dataset/il_replay_bc.py, MAPPING_DOC): engine tick = round((tick20 -
-91) / 2); col = clamp(floor(x), 0, 17); row = R(floor(y)); a card key resolves
-through python_ai.deck._lookup ("-ev1/-ev2" -> "evo:<name>", "-hero" -> "hero
-<name>"). Tiles are in the BOARD frame (team 0 at the bottom): the ghost's real
-opponent sat where our policy sits, so the recording is point-reflected into
-that player's frame, and a team-1 action goes to the engine as (col, 33 - row).
+Data: the cache built by training/ghost_data.py (data/ghost/v1). It is mapped onto
+the loaded engine with the BC pipeline's rules (video_dataset/il_replay_bc.py):
+engine tick = round((tick20 - offset) / 2), col = clamp(floor(x), 0, 17),
+row = tile_row_to_engine(floor(y)), card keys through python_ai.deck._lookup.
+Tiles are in the board frame (team 0 at the bottom); the recording is
+point-reflected so the ghost's real opponent sits on our seat.
 
-Pieces
-  GhostStore    the cache + the engine mapping: which decks load, who faced our
+  GhostStore    the cache plus the engine mapping: loadable decks, who faced our
                 exact deck, the train/validation split (sha1(tag) % 20 == 0 is
-                validation, the BC pipeline's rule), coverage().
+                validation), coverage().
   Ghost         one side of one recorded match: deck, level, ordered plays.
-  GhostSampler  uniform over eligible recorded sides == real deck frequency.
-  Script        plays one recorded side in a live engine at the recorded ticks.
-  GhostEnv      RewardEnv with team 1 = a ghost. Same observation, reward and
-                info as RewardEnv; a decision step is split at the ghost's exact
-                ticks (the mechanism RewardEnv uses for actuation delay).
+  GhostSampler  uniform over eligible recorded sides, i.e. real deck frequency.
+  Script        plays one recorded side in an engine match at the recorded ticks.
+  GhostEnv      RewardEnv with team 1 a ghost; a decision step is split at the
+                ghost's exact ticks.
   replay_match  both recorded players re-simulated (human reference, parity).
+  Fidelity      how long a re-simulation is provably still the real match.
+  Guard         towers held to what the recording proves (for dataset building).
 
-The replay convention is ONE module-level definition, CONVENTION (a Convention;
-the evidence for each element is in the comment above it). replay_match,
-GhostEnv, parity and eval_ghost take their defaults from it; CONVENTIONS keeps
-the older ones selectable by name ("clock0" = today's, "bc", "recorded") and
-get_convention(name, **overrides) builds variants.
+CONVENTION is the one replay convention that replay_match, GhostEnv, parity and
+eval_ghost default to; CONVENTIONS keeps alternatives by name.
 
-When a recorded play is not possible at its tick (Script.act, all counted in
-Script.stats and info["ghost_stats"]), under illegal="wait" (the convention):
-  cooldown   its hand slot is still in the engine's cycle-in cooldown -> the
-             first tick it is free. (Real floor, 897,026 immediate re-plays:
-             1.1 s minimum, 98.7 % at 1.5 s or more; the engine's is 1.5 s.)
-  elixir     not affordable -> next tick, for at most `max_wait` ticks, then the
-             bar is topped up to the card's cost (a ghost's elixir can fall
-             behind the recording only through engine error or an Elixir
-             Collector we killed sooner than its real opponent did).
-  tile       not a legal tile now (e.g. a pocket the real match had opened) ->
-             the nearest legal tile.
-  refused    the engine still refuses it -> retried at the next segment, dropped
-             after 3 refusals.
-illegal="force" (`force=True`) is the BC pipeline's behaviour instead: clear the
-cooldown and top up at once, so every play lands on its recorded tick.
-illegal="skip" drops a play that is on cooldown, unaffordable or on an illegal
-tile at its tick (the ghost then plays fewer cards than the human did).
+A recorded play that is not possible at its tick (illegal="wait"): on cycle-in
+cooldown it waits for the first free tick; unaffordable, it waits up to
+`max_wait` ticks and then the bar is topped up; on an illegal tile it moves to the
+nearest legal one; refused by the engine, it is retried and dropped after 3
+refusals. "force" clears the cooldown and tops up at once; "skip" drops the play.
+Counts are in Script.stats and info["ghost_stats"].
 
-The recording ends when the real match ended. By default the episode ends there
-too (`ghost_after_end="truncate"`): at the first decision boundary at or after
-the recorded end the result is the engine's timeout rule on the board as it is
-(towers, then weakest tower: resolve_timeout_outcome), terminated=True,
-info["ghost_ended"]=True. "idle" lets the match run on against a ghost that no
-longer plays (it then loses to anything; not for evaluation).
+The recording ends when the real match ended. With after_end="truncate" the
+episode ends at the first decision boundary at or after that tick and the result
+is the engine's timeout rule on the board (info["ghost_ended"]). "idle" runs on
+against a ghost that no longer plays (not for evaluation).
 
-How long a re-simulation of BOTH humans is still the real match: Fidelity /
-faithful_until() / replay_match()["faithful_until"]. The recording has no
-tower health over time, only each tower's final health, the final crowns and
-the plays; the simulation has provably left the real match when a simulated
-tower is below the real final health, a player plays into a pocket whose
-tower still stands in the simulation, or the engine's match is over while the
-real one ran on. Cloning data should be cut at that tick (`faithful_until`),
-or, to keep chip-damage differences, at `crown_faithful_until` (the first
-simulated tower down that stood at the real end). Measured under CONVENTION on
-gen-2 85ff6e7, all 251,836 loadable matches: faithful_until median 71 s (q25 50,
-q75 106), 38 % of all match ticks, 1.7 % of matches never provably diverge;
-crown_faithful_until median 121 s (q25 79, q75 162), 56 % of ticks, 7.5 % never.
-(evals/parity_anydeck_all_cardbias_conv2_20261121.json)
+Mid-match start (`ghost_start`, or reset(options={"start_tick": T})) replays both
+humans to tick T, then hands team 0 to the policy. It needs ghosts whose real
+opponent played our exact deck.
 
-Mid-match start (`ghost_start`, or reset(options={"start_tick": T})): BOTH
-humans are replayed to tick T, then team 0 is handed to the policy with the
-human's hand, elixir and board, and team 1 continues as the ghost. Only for
-ghosts whose real opponent played our exact deck.
+Timing ("clock0"): replay tick 0 is engine tick 0, both bars start at 6.0, x2 at
+tick 1200, x3 at 2400; the recorded end is duration - 4.55 s. "bc" is the BC
+pipeline's clock (replay tick 91 is engine tick 0, bars at 5.0). A recorded tick is
+when the command was issued, not a unit's spawn tick; the engine applies it at
+that tick, rounded to 10 Hz.
 
-Timing (`ghost_timing`; measured on the recordings, numbers at CONVENTION):
-  "clock0" (the convention)  replay tick 0 is engine tick 0 and BOTH bars start
-                  at 6.0; x2 at engine tick 1200, x3 at 2400; the recorded end
-                  is (duration - 4.55 s), regulation = tick 1800.
-  "bc"            the BC pipeline's clock: replay tick 91 is engine tick 0 and
-                  the bars start at the engine's 5.0. 4.55 s and 2.6 elixir
-                  out: 5.9 % of recorded plays are not affordable at their tick.
-What a recorded tick is: the tick the player's command was issued (card
-released), stamped at 20 Hz inside 0.5 s network turns (tick mod 10 is never 0
-and 1 is over-represented), NOT a unit's spawn tick (troops and spells have
-the same elixir slack). The real server applies it about a turn later: the
-match ends 0.55-1.0 s after a winning Zap's tick (engine: 0.3 s), regeneration
-after a play from a full bar resumes 1.0 s late, no play is recorded in the
-last second before a timed end, none before 4.7 s. The engine applies a play
-at its recorded tick (rounded to 10 Hz); shifting every play 0.5 or 1 s changes
-no fidelity measure.
-
-Not modelled by the convention: Tower Troops and levels (both selectable:
-tower_troops=True passes each side's recorded tower card to the engine's
-constructor in replay_match; levels=True uses the median of a side's eight
-card levels and its tower-card level, the engine having one card level per
-team), the 1.0 s of regeneration a real player loses after spending from a
-full bar, per-card levels.
+Not modelled by default: tower troops and levels (both selectable), per-card
+levels, and the 1 s of regeneration a real player loses after spending from a
+full bar.
 """
 import argparse
 import array
@@ -125,21 +76,17 @@ E, CE = C.E, C.CE
 W, H, HAND, NOOP = C.BOARD_W, C.BOARD_H, C.HAND_SIZE, C.NOOP
 STORE = C.data_dir("ghost", "v1")
 TIMELINE_OFFSET_20HZ = 91                      # replay tick 91 == engine tick 0 (BC pipeline)
-#: Ticks a newly cycled-in card cannot be played (patch 0005). An engine that
-#: does not publish it (gen 1) had a 20-tick slot delay (il_replay_bc.Side.free_at).
+#: Ticks a newly cycled-in card cannot be played (20 on an engine that does not publish it).
 COOLDOWN = int(getattr(CE, "CYCLE_IN_COOLDOWN_TICKS", 20))
 MATCH_END = int(getattr(CE, "MATCH_END_TICK", 3600))
-#: The gym wrapper's default clock length (python_ai/envs/gym_wrapper.py): the
-#: time scalar is tick / this, so replay_match builds its engine the same way.
+#: The gym wrapper's default clock length: the time scalar is tick / this, so
+#: replay_match builds its engine the same way.
 ENV_MAX_TICKS = 3600
 HAS_LEVELS = hasattr(CE, "set_team_level")
-#: 5 + 45.5 ticks of regeneration: the bar a real player has at engine tick 0
-#: if elixir runs from replay tick 0 (measured: see "Elixir at tick 0").
 #: name -> (replay tick that is engine tick 0, both bars at tick 0 or None = engine's)
 TIMINGS = {"bc": (TIMELINE_OFFSET_20HZ, None), "clock0": (0, 6.0)}
 DEFAULT_TIMING = "clock0"
-#: Seconds of `duration` that are not match clock (pre-roll under "bc", post-roll
-#: under "clock0"; measured: a regulation-length recording lasts 184.55 s).
+#: Seconds of `duration` that are not match clock (a regulation recording lasts 184.55 s).
 ROLL_S = 4.55
 FORM_SUFFIXES = ("-ev1", "-ev2", "-hero")
 DEFAULT_SPEC = {"gamma": 0.999, "w_tower": 1.0, "k": 0.0, "leak_worst": 0.2, "draw": 0.0}
@@ -159,25 +106,17 @@ ILLEGAL_MODES = ("wait", "force", "skip")
 class Convention(collections.namedtuple(
         "Convention", "name timing levels tower_troops illegal max_wait after_end guard",
         defaults=(False,))):
-    """How a recorded match is put into the engine (see CONVENTION).
+    """How a recorded match is put into the engine.
 
-    timing        key of TIMINGS: the replay tick that is engine tick 0 and both
-                  bars' elixir at tick 0
-    levels        False = level 11 both sides | True = each side's recorded
-                  median card level and tower level
-    tower_troops  False = the engine's default Princess Tower both sides |
-                  True = each side's recorded tower card
-    illegal       a recorded play that is not possible at its tick: "wait"
-                  (cooldown: first free tick; elixir: up to `max_wait` ticks,
-                  then a top-up; tile: nearest legal) | "force" (clear the
-                  cooldown, top up at once) | "skip" (drop the play)
-    after_end     "truncate" = stop at the recorded end, result by the engine's
-                  timeout rule on the board | "idle" = run to the engine's end
-    guard         False = nothing steers the simulation (parity, evaluation,
-                  training matches) | True = the tower guard (Guard): towers
-                  are held to what the recording proves. For rebuilding the
-                  state a human was looking at (cloning data, mid-match start
-                  states), never for measuring the simulator.
+    timing        key of TIMINGS
+    levels        False: level 11 both sides; True: each side's recorded median card
+                  level and tower level
+    tower_troops  False: default Princess Tower; True: each side's recorded tower card
+    illegal       "wait" | "force" | "skip" for a play not possible at its tick
+    after_end     "truncate": stop at the recorded end, timeout rule on the board;
+                  "idle": run to the engine's end
+    guard         True: the tower guard (Guard). Only for rebuilding the state a human
+                  saw (cloning data, mid-match starts), never for measuring the simulator.
     """
     __slots__ = ()
 
@@ -190,42 +129,25 @@ class Convention(collections.namedtuple(
         return TIMINGS[self.timing][1]
 
 
-#: THE replay convention: the one definition parity, eval_ghost, GhostEnv and the
-#: dataset builder read. Decided 2026-11-21 from the recordings themselves (all
-#: 252,238 matches) and a one-factor-at-a-time grid on 2,500 Hog 2.6 matches on
-#: gen-2 (winner agreement over ALL matches in brackets; base = 52.1 %):
-#:   timing "clock0"  Replay tick 0 is engine tick 0 and both bars hold 6.0.
-#:                    Of 186,007 plays in the first 110 s (17,592 sides without
-#:                    Collector / Mirror / ability) 0 are unaffordable at 6.00
-#:                    and 405 at 5.90; the x2 and x3 spending rates start at
-#:                    replay 120.0-120.2 s and 240.0-240.2 s; one elixir per
-#:                    2.80 s; a regulation recording lasts 184.55 s = 180 s +
-#:                    a 4.55 s post-roll; 0 of 2.4 M card repeats break the
-#:                    four-card cycle. ("bc", tick 91 = tick 0 at 5.0: 5.9 % of
-#:                    those plays unaffordable [51.9]; 5.0 / 7.0 at tick 0
-#:                    [51.6 / 52.1]; plays 1 s earlier / later [52.3 / 52.1].)
-#:   levels False     99.5 % of matches have equal card levels on both sides and
-#:                    the policy is deployed at level 11 [recorded: 52.3].
-#:   tower_troops False  87 % of matches are Tower Princess v Tower Princess
-#:                    and the recorded troop does not help [51.0; crowns exact
-#:                    19.6 % v 25.2 %]. On engine 85ff6e7 an explicit Tower
-#:                    Princess is NOT the default tower (0.8 s first hit).
-#:   illegal "wait"   97.2 % of the plays made land on their tick and tile
-#:                    (1.9 % move tile, 0.6 % wait for the cycle-in cooldown,
-#:                    0.1 % for elixir) ["force" 52.3, "skip" 48.9; waiting 0 or
-#:                    30 ticks 52.2].
-#:   after_end "truncate"  The recording says when the real match ended; "idle"
-#:                    runs 21 % of the simulations past it [53.2].
-#: No element moves agreement by more than about 3 points: what limits fidelity
-#: is the engine (66 % of re-simulations end early; see Fidelity), not this.
+#: The replay convention, chosen from the recordings and a one-factor-at-a-time
+#: grid on re-simulated matches (winner agreement with the real result):
+#:   timing "clock0"   both bars at 6.0 at replay tick 0 leaves no early play
+#:                     unaffordable; x2 and x3 start at 120 s and 240 s.
+#:   levels False      almost all matches have equal levels on both sides, and
+#:                     the policy is deployed at level 11.
+#:   tower_troops False  most matches are Tower Princess v Tower Princess and
+#:                     the recorded troop does not improve agreement.
+#:   illegal "wait"    about 97 % of plays land on their tick and tile.
+#:   after_end "truncate"  the recording says when the real match ended.
+#: No element moves agreement by more than about 3 points; the engine limits fidelity.
 CONVENTIONS = {
     "conv2": Convention("conv2", "clock0", False, False, "wait", 10, "truncate"),
     # Older / alternative conventions, selectable by name:
-    "clock0": Convention("clock0", "clock0", False, False, "wait", 10, "truncate"),   # = conv2 (its first name)
+    "clock0": Convention("clock0", "clock0", False, False, "wait", 10, "truncate"),   # same as conv2
     "bc": Convention("bc", "bc", False, False, "force", 10, "truncate"),              # the BC pipeline's clock and forcing
     "recorded": Convention("recorded", "clock0", True, True, "wait", 10, "truncate"),  # recorded levels and tower troops
-    # conv2 + the tower guard: the dataset builder's (training/replay_bc.py) and
-    # the one to hand GhostEnv for guarded mid-match start states.
+    # conv2 with the tower guard: for the dataset builder (training/replay_bc.py)
+    # and guarded mid-match start states in GhostEnv.
     "conv2g": Convention("conv2g", "clock0", False, False, "wait", 10, "truncate", True),
 }
 CONVENTION = CONVENTIONS["conv2"]
@@ -233,8 +155,7 @@ assert CONVENTION.timing == DEFAULT_TIMING
 
 
 def get_convention(name=None, **over):
-    """CONVENTION, a named one, or either with fields replaced
-    (get_convention(illegal="skip"), get_convention("bc", max_wait=0))."""
+    """CONVENTION or a named one, optionally with fields replaced (get_convention("bc", max_wait=0))."""
     cv = CONVENTION if name is None else (name if isinstance(name, Convention) else CONVENTIONS[name])
     over = {k: v for k, v in over.items() if v is not None}
     if over:
@@ -264,7 +185,6 @@ def deck_name(ids):
     return ", ".join(card_name(c) for c in ids)
 
 
-# ---------------------------------------------------------------- mapping ---
 def base_key(key):
     for s in FORM_SUFFIXES:
         if key.endswith(s):
@@ -273,7 +193,7 @@ def base_key(key):
 
 
 def tile_row_to_engine(r):
-    """RoyaleAPI's 32 rows -> the engine's 34 (tower-anchored; il_replay_bc)."""
+    """RoyaleAPI's 32 rows to the engine's 34, anchored on the towers."""
     r = min(max(int(r), 0), 31)
     if r <= 13:
         return r
@@ -299,7 +219,7 @@ _EID = {}
 
 
 def engine_id(key):
-    """RoyaleAPI card key -> this engine's id, or None (il_replay_26.engine_id)."""
+    """This engine's id for a RoyaleAPI card key, or None."""
     if key not in _EID:
         from python_ai.deck import _lookup
         name = base_key(key).replace("-", " ")
@@ -321,13 +241,11 @@ def tag_seed(tag, side):
     return int(hashlib.sha1(f"{tag}:{side}".encode()).hexdigest()[:8], 16)
 
 
-# ------------------------------------------------------------------ ghosts ---
 class Ghost:
     """One side of one recorded match, mapped to the engine.
 
-    plays: [(tick, card id, col, row)] in the board frame of whoever sits on
-    `frame_team`'s opposite... precisely: rows are BOARD rows with team 0 at the
-    bottom, for this side sitting on `team`. abil: [(tick, deck slot 1|2)].
+    plays: [(tick, card id, col, row)] in board rows (team 0 at the bottom) for this
+    side seated on `team`. abil: [(tick, deck slot 1|2)].
     """
 
     __slots__ = ("m", "side", "team", "tag", "deck", "keys", "subst", "plays", "abil", "end_tick",
@@ -371,7 +289,6 @@ class GhostStore:
         self.our_deck = [int(c) for c in (our_deck or C.deck_ids())]
         self._map()
 
-    # -- engine mapping ----------------------------------------------------------
     def _map(self):
         kid = np.array([-1 if engine_id(k) is None else engine_id(k) for k in self.keys], np.int64)
         kbase = np.array([-1 if engine_id(base_key(k)) is None else engine_id(base_key(k))
@@ -419,7 +336,6 @@ class GhostStore:
         self.why[label] = dict(why)
         return ok[inv.reshape(-1)].reshape(ids.shape[:2])
 
-    # -- selection ---------------------------------------------------------------
     def eligible(self, split="train", faced="any", subst=False, min_plays=4):
         """Codes (match * 2 + side) of the recorded sides usable as ghosts.
 
@@ -457,11 +373,12 @@ class GhostStore:
         return int(round((float(self.duration[m]) - ROLL_S) * 10))
 
     def real_tower_max(self, m, side):
-        """(king, princess) full hit points of a recorded side. The recording has
-        only FINAL tower hit points; full health is the largest final value seen
-        for the same tower card and level (princess), and the smallest King
-        health step at or above this King's final value (King level is the
-        player's, not the tower card's)."""
+        """(king, princess) full hit points of a recorded side.
+
+        The recording has only final tower hit points. Princess full health is the
+        largest final value seen for the same tower card and level; the King's is the
+        smallest KING_STEPS value at or above its final value.
+        """
         if self._pmax is None:
             lv, tk = self.tower_level.reshape(-1), np.asarray(self.tower_key).reshape(-1)
             pr = np.asarray(self.fth).reshape(-1, 3)[:, 1:].max(axis=1)
@@ -473,7 +390,7 @@ class GhostStore:
         lv, tk = int(self.tower_level[m, side]), int(self.tower_key[m, side])
         king_final = float(self.fth[m, side, 0])
         p = self._pmax.get(lv * 1000 + tk) or max(float(self.fth[m, side, 1:].max()), 1.0)
-        # An UPPER bound for the King (so final / max is a lower bound of the
+        # An upper bound for the King (so final / max is a lower bound of the
         # real fraction): level 11 only when the whole match is level-capped.
         capped = int(self.level[m].max()) <= 11 and int(self.tower_level[m].max()) <= 11
         want = max(king_final, KING_STEPS[0] if capped else KING_STEPS[-2])
@@ -481,9 +398,10 @@ class GhostStore:
         return float(k), float(p)
 
     def side(self, m, side, team, subst=False, deck_order=None):
-        """The recorded `side` (0 = RoyaleAPI team, 1 = opponent) of match `m`,
-        seated on engine `team`. `deck_order`: the engine deck's slot order when
-        it differs from the recording's (our own seat uses C.deck_ids())."""
+        """The recorded `side` (0 = RoyaleAPI team, 1 = opponent) of match `m`, seated on `team`.
+
+        `deck_order`: the engine deck's slot order when it differs from the recording's.
+        """
         m, side, team = int(m), int(side), int(team)
         ids = self.deck_ids(m, side, subst)
         if ids is None:
@@ -538,7 +456,7 @@ class GhostStore:
         g.levels = [int(v) for v in self.level[m, side]]
         tk = int(self.tower_key[m, side])
         g.tower_key = self.keys[tk] if tk >= 0 else None
-        g.fth = tuple(float(v) for v in self.fth[m, side])          # real FINAL king, princess, princess
+        g.fth = tuple(float(v) for v in self.fth[m, side])          # real final king, princess, princess
         g.tower_max = self.real_tower_max(m, side)                  # real full (king, princess) hit points
         g.result = int(self.result[m]) * (1 if side == 0 else -1)
         g.crowns = (int(self.crowns[m, side]), int(self.crowns[m, 1 - side]))
@@ -552,12 +470,11 @@ class GhostStore:
         return self.side(m, side, 1, subst)
 
     def human(self, m, side):
-        """`side` of match `m` on OUR seat (team 0). Needs our exact deck."""
+        """`side` of match `m` on our seat (team 0). Needs our exact deck."""
         if not self.plays_ours[m, side]:
             raise ValueError(f"{self.tag[m]} side {side} did not play our exact deck")
         return self.side(m, side, 0, deck_order=self.our_deck)
 
-    # -- reports -----------------------------------------------------------------
     def coverage(self):
         """Share of recorded opponent decks that load in this engine."""
         out = {"engine": C.ENGINE, "store": self.path, "matches": int(self.n),
@@ -614,14 +531,12 @@ _STORES = {}
 
 
 class LazyStore:
-    """A GhostStore that reads its files on first use (added for the public repository, 2026-12-14).
+    """A GhostStore that reads its files on first use.
 
-    Every GhostEnv / PoolEnv builds a store at start-up, also when no episode replays a recorded
-    match (the fixed evaluation panel evals/panel, the simulator demo). The store is built from the
-    IL_Replay dataset, which is not shipped; with this proxy those runs work without it, and a run
-    that does replay a recorded match loads it at that point (or fails there, with the build hint).
-    timing / offset20 / start_elixir are constants of the timing and need no files. Nothing else
-    changes: the same GhostStore is built from the same files, only later."""
+    Every GhostEnv / PoolEnv builds a store at start-up, even when no episode replays a
+    recorded match. The IL_Replay data is not shipped, so runs that never replay one work
+    without it. timing / offset20 / start_elixir need no files.
+    """
 
     def __init__(self, path, timing):
         self.path, self.timing = path, timing
@@ -644,8 +559,7 @@ def get_store(path=None, timing=DEFAULT_TIMING):
 
 
 class GhostSampler:
-    """Uniform over the eligible recorded sides, which IS the real deck
-    frequency (a deck played in 3% of recorded matches is 3% of the draws)."""
+    """Uniform over the eligible recorded sides, which is the real deck frequency."""
 
     def __init__(self, store, split="train", faced="any", subst=False, rng=None, min_plays=4):
         self.store, self.subst = store, subst
@@ -665,10 +579,11 @@ class GhostSampler:
         return self.store.pool(self.codes, top)
 
 
-# ------------------------------------------------------------------ script ---
 def initial_order(plays, deck, rng):
-    """(hand, queue) consistent with the play sequence (il_replay_bc.initial_order):
-    the four cards first played latest are the queue, in first-play order."""
+    """(hand, queue) consistent with the play sequence.
+
+    The four cards first played latest are the queue, in first-play order.
+    """
     first = {}
     for i, c in enumerate(plays):
         first.setdefault(c, i)
@@ -679,7 +594,7 @@ def initial_order(plays, deck, rng):
 
 
 def nearest_legal(game, cid, col, row, team):
-    """Nearest board cell the engine accepts for this card (il_replay_bc)."""
+    """Nearest board cell the engine accepts for this card."""
     best = None
     for dr in range(0, H):
         for r in (row - dr, row + dr) if dr else (row,):
@@ -698,10 +613,9 @@ def nearest_legal(game, cid, col, row, team):
 class Script:
     """One recorded side driving one engine team at the recorded ticks.
 
-    Per engine segment: `act(game, t)` -> (slot, x, y, (ab1, ab2)) for the engine
-    (y in the team's own frame), `next_tick(t)` -> the next tick this script
-    needs a segment boundary at, `confirm(game, t)` after the segment -> the
-    executed play (dict) or None.
+    Per engine segment: `act(game, t)` returns (slot, x, y, (ab1, ab2)) with y in the
+    team's own frame, `next_tick(t)` the next tick that needs a segment boundary, and
+    `confirm(game, t)` after the segment the executed play (dict) or None.
     """
 
     def __init__(self, ghost, max_wait=10, force=False, until=None, illegal=None):
@@ -725,7 +639,6 @@ class Script:
         self.done = []          # executed plays: dicts
         self.stats["recorded"] = len(self.plays)
 
-    # -- hand ---------------------------------------------------------------------
     def _force_hand(self, game):
         ok1 = game.set_hand_for_team(self.team, list(self.queue))
         ok2 = game.set_hand_for_team(self.team, list(self.hand))
@@ -883,11 +796,11 @@ class Script:
         return s
 
 
-# --------------------------------------------------------------------- log ---
 class MatchLog:
-    """What happened, read off the engine: every executed play of both teams and
-    a 1 Hz sample of team 0's economy. eval_ghost.py turns it into metrics, the
-    same way for a policy and for a re-simulated human."""
+    """Every executed play of both teams and a per-decision sample of team 0's economy.
+
+    eval_ghost.py turns it into metrics, the same way for a policy and a re-simulated human.
+    """
 
     def __init__(self, own_deck, opp_deck):
         self.own_deck, self.opp_deck = list(own_deck), list(opp_deck)
@@ -904,7 +817,7 @@ class MatchLog:
             self.final = self.grid.pop()
 
     def sample(self, game, t):
-        """Once per decision tick, BEFORE that tick's actions."""
+        """Once per decision tick, before that tick's actions."""
         self.grid.append({
             "tick": int(t), "e0": float(game.get_elixir_for_team(0)),
             "e1": float(game.get_elixir_for_team(1)),
@@ -916,13 +829,12 @@ class MatchLog:
         })
 
     def pre(self, game):
-        """Team 0's state just before a segment, for play() and for the context
-        of a team-1 play in the same segment."""
+        """Team 0's state just before a segment, for own_play() and the context of a team-1 play."""
         return ([int(c) for c in game.get_hand_for_team(0)], float(game.get_elixir_for_team(0)),
                 float(game.get_elixir_spent(0)))
 
     def own_play(self, game, t, pre, slot, x, y, **extra):
-        """Record team 0's play if the engine accepted it. -> bool."""
+        """Record team 0's play if the engine accepted it; returns whether it did."""
         hand, el, spent = pre
         if not 0 <= int(slot) < len(hand):
             return False
@@ -940,9 +852,11 @@ class MatchLog:
 
 
 def pocket_evidence(sides):
-    """{(team, tower slot): tick}: the first tick the OTHER recorded side made a
-    troop play in `team`'s pocket of that lane (slot 1 = columns 0..8, 2 =
-    9..17, board frame): the real tower of that lane was down by then."""
+    """{(team, tower slot): tick} of the first troop play the other side made in `team`'s pocket.
+
+    Slot 1 is columns 0..8, slot 2 is 9..17 (board frame). The real tower of that lane
+    was down by then.
+    """
     ev = {}
     for g in sides:
         for tick, cid, col, row in g.plays:
@@ -955,34 +869,24 @@ def pocket_evidence(sides):
 
 
 class Fidelity:
-    """How long a re-simulated match is still PROVABLY consistent with the recording.
+    """How long a re-simulated match is still provably consistent with the recording.
 
-    IL_Replay has no tower hit points or crowns over time: only each tower's
-    FINAL hit points, the final crowns, and the plays. Real tower health only
-    falls, so the final value is a lower bound at every moment of the real
-    match. The simulation has provably left the real match at the first tick
-      "below_real_final"   a simulated tower is below the real FINAL health of
-                           every real tower it could be (as a share of full
-                           health, minus `tol`); includes a tower that fell in
-                           the simulation and stood at the real end,
-      "pocket_tower_stands" a player made a troop play in the enemy pocket (the
-                           real tower of that lane was down by then) and the
-                           simulated tower still stands,
-      "ended_early"        the engine's match was over while the real one ran on.
-    `until` is the last checked tick at which none of these held (decision
-    states at ticks <= until are usable for cloning); the recorded end when the
-    simulation never provably diverged. The reverse error (a real tower fell
-    and the simulated one never does) has no recorded time and shows only as
-    `end_consistent=False`.
+    The recording has only each tower's final hit points, the final crowns and the
+    plays. Real tower health only falls, so the final value is a lower bound at every
+    moment. The simulation has provably left the real match at the first tick where
+      "below_real_final"    a simulated tower is below the real final health (as a
+                            share of full health, minus `tol`) of every tower it could be,
+      "pocket_tower_stands" a player made a troop play in the enemy pocket and the
+                            simulated tower of that lane still stands,
+      "ended_early"         the engine's match was over while the real one ran on.
+    `until` is the last checked tick where none held (decision states up to it are
+    usable for cloning), or the recorded end. A real tower that fell while the
+    simulated one never does shows only as `end_consistent=False`.
 
-    `crown_until` / `crown_reason` / `crown_at` are the same for the coarser
-    question "are the CROWNS still possible": the first tick a simulated tower
-    is down that stood at the real end ("tower_down_that_stood": more simulated
-    Princess Towers down than really fell, or the King down when the real King
-    stood), or one of the last two reasons above. crown_until >= until.
-    `tol` is the health test's slack (share of full health): 0.02 flags the
-    first stray hit on a tower that really finished untouched; a builder that
-    tolerates chip damage can pass a larger one, or cut at crown_until.
+    `crown_until` / `crown_reason` / `crown_at` answer the coarser question of whether
+    the crowns are still possible ("tower_down_that_stood", or the last two reasons
+    above); crown_until >= until. `tol` 0.02 flags the first stray hit on a tower that
+    finished untouched.
 
         fid = Fidelity((ghost_team0, ghost_team1), end_tick)
         fid.check(game, tick)      # at every decision tick, in tick order
@@ -1032,7 +936,7 @@ class Fidelity:
         self.evidence = [e for e in self.evidence if e[0] > t]
         for team in (0, 1):
             fr = []
-            for s in range(3):       # (the gen-1 engine reports -1 / -1 for a tower that is down)
+            for s in range(3):       # an older engine reports -1 / -1 for a tower that is down
                 hp, mx = float(game.get_tower_hp(team, s)), float(game.get_tower_max_hp(team, s))
                 fr.append(max(0.0, hp) / mx if mx > 0 else 0.0)
             kf, pf = self.floor[team]
@@ -1066,12 +970,11 @@ class Fidelity:
     EARLY = 20        # ticks: the engine's end counts as early when this far before the recorded end
 
 
-#: Floor (engine hit points) of a tower the recording proves standing although
-#: its recorded final health is 0: a Princess Tower that fell only with the last
-#: hit of an overtime match, a King that fell at the recorded end. The recording
-#: gives no health for it before that; the old builder's margin is kept.
+#: Floor (engine hit points) of a tower the recording proves standing although its
+#: final health is 0 (a Princess that fell with the last hit of overtime, a King that
+#: fell at the recorded end).
 TOWER_MARGIN = 1300.0
-#: Longest engine segment under a guard (ticks) = the gen-2 decision interval.
+#: Longest engine segment under a guard (ticks), the NetV3 decision interval.
 GUARD_EVERY = 5
 REG_END = 1800                 # "clock0": regulation ends at engine tick 1800
 KING_RELEASE = 10              # a King that really fell is held until this many ticks before the recorded end
@@ -1084,7 +987,7 @@ class TowerGuard:
         self.team = team = side.team
         self.kfloor = None                          # King: engine hp it is held at or above
         self.krelease = 1 << 30                     # tick from which the King's floor is dropped
-        self.pf = [None, None]                      # Princess floors: of the weaker / the stronger tower
+        self.pf = [None, None]                      # Princess floors of the weaker / stronger tower
         self.fixed = None                           # slot of the one tower that must stand, when its lane is proven
         self.evidence = {slot: int(t) for (tm, slot), t in evidence.items() if tm == team}
         self.forced, self.breached = set(), set()
@@ -1108,10 +1011,9 @@ class TowerGuard:
         alive = [v for v in (p1, p2) if v > 0]
         self.hold = 0
         if overtime:
-            # Past 3:00 the crowns were level and the first tower to fall ended
-            # the match: min(lost, taken) of this team's Princess Towers were
-            # down at 3:00 and every other one stood until the real end (also
-            # the one a tiebreak took, and both of a King that fell in overtime).
+            # Past 3:00 the crowns were level and the first tower to fall ended the
+            # match: min(lost, taken) of this team's Princess Towers were down at
+            # 3:00 and every other one stood until the real end.
             self.level = min(2, lost, taken)
             self.hold = max(0, (2 - len(alive)) - self.level)
         fl = sorted([self._f(v / pmax, mx[1]) for v in alive] + [min(mx[1], TOWER_MARGIN)] * self.hold)
@@ -1123,17 +1025,18 @@ class TowerGuard:
 
     @staticmethod
     def _f(frac, mx):
-        """A recorded share of full health as engine hit points. The engine's
-        tower health is a whole number (set_tower_hp rounds half up): so is the
-        floor, or a tower sitting on it would be "healed" again at every look."""
+        """A recorded share of full health as whole engine hit points.
+
+        set_tower_hp rounds half up, so a fractional floor would be "healed" at every look.
+        """
         return min(float(mx), max(float(math.floor(min(frac, 1.0) * mx + 0.5)), 1.0))
 
     def _floors(self, hp, now):
-        """{slot: floor or None} for the board as it is (`hp`: slot -> health,
-        <= 0 down). RoyaleAPI's two princess values are not tied to a lane:
-        unless a pocket play proves the lane, the weaker simulated tower is
-        matched with the lower recorded value and the stronger with the higher
-        (the only assignment under which the board can still be the real one)."""
+        """{slot: floor or None} for the board as it is (`hp`: slot -> health, <= 0 down).
+
+        The two recorded Princess values are not tied to a lane: unless a pocket play
+        proves the lane, the weaker simulated tower gets the lower value.
+        """
         if self.fixed is not None:
             fl = {self.fixed: self.pf[1], 3 - self.fixed: None}
         else:
@@ -1143,16 +1046,17 @@ class TowerGuard:
         return fl
 
     def _may_fall(self, up, sl):
-        """May standing Princess `sl` be destroyed without contradicting the
-        recording? (`up`: slot -> standing)"""
+        """Whether standing Princess `sl` may fall without contradicting the recording."""
         if sl == self.fixed or not up[sl]:
             return False
         return sum(1 for s in (1, 2) if not up[s]) < sum(1 for f in self.pf if f is None)
 
     def arm(self, game, now):
-        """Before an engine segment: lend every protected, damaged tower the
-        health up to its maximum, so that it cannot die inside the segment
-        (tick() takes the loan back). -> True if anything was lent."""
+        """Before a segment, lend each protected damaged tower health up to its maximum.
+
+        It then cannot die inside the segment; tick() takes the loan back. Returns
+        True if anything was lent.
+        """
         team = self.team
         raw = {sl: float(game.get_tower_hp(team, sl)) for sl in range(3)}
         for sl, f in self._floors(raw, now).items():
@@ -1162,13 +1066,13 @@ class TowerGuard:
         return bool(self.boost)
 
     def tick(self, game, now):
-        """After an engine segment: take the loans back and apply every rule to
-        the board at tick `now`. -> True if the board is not the one the engine
-        step returned."""
+        """After a segment, take the loans back and apply every rule at tick `now`.
+
+        Returns True if the board differs from what the engine step returned.
+        """
         team, st = self.team, self.stats
         raw = {sl: float(game.get_tower_hp(team, sl)) for sl in range(3)}
-        # true health: what the tower would have without the loan (<= 0 for a
-        # standing tower: it would have died inside the segment)
+        # Health without the loan; <= 0 for a standing tower means it would have died.
         hp = {sl: (raw[sl] - self.boost.get(sl, 0.0) if raw[sl] > 0 else 0.0) for sl in range(3)}
         up = {sl: raw[sl] > 0 for sl in range(3)}
         dirty, self.boost = bool(self.boost), {}
@@ -1179,14 +1083,14 @@ class TowerGuard:
                 st[key] += 1
                 hp[sl], up[sl], dirty = 0.0, False, True
 
-        for sl, t in self.evidence.items():         # forced fall: a pocket play proves the tower down
+        for sl, t in self.evidence.items():         # a pocket play proves the tower down
             if now >= t and sl not in self.forced:
                 self.forced.add(sl)
                 if up[sl]:
                     if self._may_fall(up, sl):
                         destroy(sl, "forced")
                     else:
-                        st["evidence_ignored"] += 1  # the recording contradicts itself (or the lane rule)
+                        st["evidence_ignored"] += 1  # the recording contradicts itself or the lane rule
         if self.level is not None and not self.leveled and now >= REG_END - GUARD_EVERY:
             # The real match went to overtime: crowns were level at 3:00.
             self.leveled = True
@@ -1205,7 +1109,7 @@ class TowerGuard:
             f = fl[sl]
             if not up[sl]:
                 if f is not None and sl not in self.breached:
-                    self.breached.add(sl)           # died although protected (more than its full health in one segment)
+                    self.breached.add(sl)           # died although protected (over full health in one segment)
                     st["breach"] += 1
                 continue
             want = hp[sl]
@@ -1233,52 +1137,30 @@ class TowerGuard:
 class Guard:
     """The tower guard: both teams' towers held to what the recording proves.
 
-    IL_Replay has each tower's FINAL hit points, the final crowns, the match
-    length and the plays; real tower health only falls. For rebuilding the state
-    a human was looking at (cloning data, mid-match start states) these are
-    valid constraints. They are applied to the board after every engine segment
-    (segments are at most `every` ticks long and end at the tick of every
-    recorded pocket play), so every state anyone observes is a guarded one:
+    For rebuilding the state a human saw (cloning data, mid-match starts), never for
+    parity or evaluation. Rules are applied after every engine segment (at most `every`
+    ticks, ending at every recorded pocket play), so every observed state is guarded:
 
-      floor       a tower that stood at the real end is never below its real
-                  final health (as a share of full health); a lower value is set
-                  back to the floor. The two recorded princess values are not
-                  tied to a lane: the weaker simulated tower is matched with the
-                  lower recorded value, the stronger with the higher (the old
-                  builder bounded both by the lower one, which Fidelity still
-                  called provably wrong); with one standing and a pocket play in
-                  one lane only, the survivor is the other lane's tower.
-      no early fall  a protected tower cannot die inside a segment: for the
-                  segment it is lent the health up to its maximum, and the loan
-                  is taken back before anyone looks (the old builder kept every
-                  tower above a 1300-point margin and looked every tick; a
-                  Sparky shot is 1331, and a wrapper step per tick costs 14 x
-                  the time). A King that really fell is held at TOWER_MARGIN
-                  until KING_RELEASE ticks before the recorded end. A match that
-                  ran past 3:00 had level crowns at 3:00 and ended on the first
-                  tower to fall, so every Princess Tower beyond min(lost, taken)
-                  per team is held (at TOWER_MARGIN) to the end ("hold").
-      forced fall a recorded troop play in a pocket (pocket_evidence) proves
-                  that lane's tower down: it is destroyed at that tick if the
-                  simulation still has it and the recording lets it fall. (The
-                  engine has no pocket placement: the play itself still moves
-                  to the nearest legal tile and is counted as moved.)
-      overtime    GUARD_EVERY ticks before 3:00 of a match that really went to
-                  overtime, towers that really fell and still stand are
-                  destroyed until min(lost, taken) are down per team (weakest
-                  first), so the engine does not end the match at 3:00.
-      end         the recorded end is the convention's after_end (truncate); the
-                  guard only keeps the engine from ending the match sooner.
-    A tower that really fell with no pocket play and no overtime is left to
-    the simulation (the recording does not say when it fell).
+      floor        a tower that stood at the real end never drops below its real final
+                   health share. The weaker simulated Princess gets the lower recorded
+                   value; with one standing and a pocket play in one lane only, the
+                   survivor is the other lane's tower.
+      no early fall  a protected tower is lent health up to its maximum for each
+                   segment, and the loan is taken back before anyone looks. A King that
+                   really fell is held at TOWER_MARGIN until KING_RELEASE ticks before
+                   the recorded end. In a match that went to overtime, every Princess
+                   beyond min(lost, taken) per team is held to the end ("hold").
+      forced fall  a recorded troop play in a pocket destroys that lane's tower at that
+                   tick if the recording lets it fall. The play itself still moves to
+                   the nearest legal tile.
+      overtime     GUARD_EVERY ticks before 3:00 of a real overtime match, towers that
+                   really fell are destroyed (weakest first) until min(lost, taken) are
+                   down, so the engine does not end the match at 3:00.
+    A tower that fell with no pocket play and no overtime is left to the simulation.
 
-    NOT enforced: King Tower activation. A recorded side whose King finished
-    untouched with no Princess lost never had an awake King (TowerGuard.
-    king_asleep); the engine wakes a King on any damage and has no binding to
-    put it back to sleep, so the guard restores the health and reports the
-    wake (summary()["king_woke_wrongly"]).
-
-    Never used by parity or evaluation: there it would be cheating.
+    King activation is not enforced: the engine wakes a King on any damage and cannot
+    put it back to sleep, so the guard restores health and reports the wake
+    (summary()["king_woke_wrongly"]).
 
         guard = Guard(game, (side_team0, side_team1))
         n = min(..., guard.next_tick(t))    # where the next engine segment must end
@@ -1320,7 +1202,9 @@ class Guard:
 
     def tick(self, game, now):
         """Call when the engine has reached `now` and the match is not over.
-        -> True if the board differs from what the engine step returned."""
+
+        Returns True if the board differs from what the engine step returned.
+        """
         dirty = False
         for g in self.teams.values():
             dirty = g.tick(game, int(now)) or dirty
@@ -1355,13 +1239,12 @@ class Guard:
 
 
 def run_scripts(game, scripts, until, log=None, watch=None, guard=None, grid=SKIP_TICKS):
-    """Advance `game` to tick `until` (or game over) with each Script playing its
-    team; an unscripted team idles. Engine segments end at every script event
-    and, with a log, at every decision tick (`grid` ticks apart). `watch`: an
-    object with .check(game, tick) and .every (a Fidelity), called at every
-    segment start and at least every `watch.every` ticks. `guard`: a Guard,
-    armed before and applied after every engine segment (the watch then only
-    looks at guarded states). -> (reward0, done) of the last step.
+    """Advance `game` to tick `until` (or game over) with each Script playing its team.
+
+    An unscripted team idles. Segments end at every script event and, with a log, at
+    every decision tick (`grid` apart). `watch` (a Fidelity) is checked at every segment
+    start and at least every `watch.every` ticks. `guard` is armed before and applied
+    after every segment. Returns (reward0, done) of the last step.
     """
     by_team = {s.team: s for s in scripts}
     t = int(game.get_current_tick())
@@ -1439,14 +1322,16 @@ def outcome(game, reward):
 
 
 def tower_troop(key):
-    """RoyaleAPI tower-card key -> engine TowerTroopType (unknown / None -> Tower Princess)."""
+    """Engine TowerTroopType for a RoyaleAPI tower-card key (Tower Princess if unknown)."""
     return TOWER_TROOPS.get(key, E.TowerTroopType.TOWER_PRINCESS)
 
 
 def new_game(deck0, deck1, seed, level0=None, level1=None, max_ticks=None, tower0=None, tower1=None):
-    """A fresh engine match. Levels are (card, tower) or None = the engine default.
-    tower0 / tower1: RoyaleAPI tower-card keys ("royal-chef", ...) or None = the
-    engine's default tower (it plays as a Tower Princess)."""
+    """A fresh engine match.
+
+    Levels are (card, tower) or None for the engine default. tower0 / tower1 are
+    RoyaleAPI tower-card keys ("royal-chef", ...) or None for the default tower.
+    """
     if HAS_TOWER_TROOPS and (tower0 is not None or tower1 is not None):
         game = CE(list(deck0), list(deck1), int(max_ticks or ENV_MAX_TICKS),
                   tower_troop(tower0), tower_troop(tower1))
@@ -1470,7 +1355,7 @@ def set_start_elixir(game, value):
 
 
 def clamp_level(lv):
-    """set_team_level accepts 1..16 (measured on the gen-2 engine)."""
+    """set_team_level accepts 1..16."""
     return max(1, min(16, int(lv)))
 
 
@@ -1478,27 +1363,18 @@ def replay_match(store, m, side0, levels=None, force=False, max_wait=None, log=T
                  subst=False, until=None, after_end=None, start_elixir="store",
                  tower_troops=None, illegal=None, watch=True, convention=None, fidelity_tol=None,
                  guard=None, decision_ticks=None, sides=None):
-    """Both recorded players of match `m` re-simulated; recorded `side0` sits on
-    team 0. -> dict(outcome..., scripts, log, game, faithful_until, diverged,
-    end_consistent). Under the convention (guard=False) nothing here consults
-    the real result, the real towers or the other player's recording to steer
-    the simulation (no tower guards): the outcome is the engine's own. `watch`
-    only OBSERVES (Fidelity).
+    """Both recorded players of match `m` re-simulated, with recorded `side0` on team 0.
 
-    guard: None = the convention's (off) | True = the tower guard (Guard; the
-    result is then NOT a fidelity measurement; out["guard"] is the Guard).
-    decision_ticks (default 10): the grid the recorded end is rounded up to and
-    the log samples at. sides: (Ghost on team 0, Ghost on team 1) to use
-    instead of the store's (e.g. mirrored).
+    Returns a dict of outcome fields plus scripts, log, game and the Fidelity results.
+    Without a guard nothing steers the simulation: the outcome is the engine's own and
+    `watch` only observes. guard=True applies the tower guard (out["guard"]); the
+    result is then not a fidelity measurement.
 
-    levels / tower_troops / illegal / max_wait / after_end: None = the
-    convention's (`convention`: a Convention or a CONVENTIONS name, default
-    CONVENTION). levels: False = the engine's level 11, True = each side's
-    recorded median card level and tower level. tower_troops: True = each
-    side's recorded tower card. illegal: "wait" | "force" | "skip"
-    (`force=True` is the old spelling of "force"). The clock is the STORE's
-    (get_store(None, convention.timing)); start_elixir: "store" = that
-    timing's, or a number / None.
+    levels / tower_troops / illegal / max_wait / after_end default to the convention's
+    (`convention`: a Convention or a CONVENTIONS name). `force=True` means illegal="force".
+    decision_ticks (default 10) is the grid the recorded end is rounded to and the log
+    samples at. sides: (team 0 Ghost, team 1 Ghost) instead of the store's. The clock is
+    the store's; start_elixir "store" uses its timing's value.
     """
     cv = get_convention(convention)
     if convention is not None and store.timing != cv.timing:
@@ -1552,21 +1428,18 @@ def replay_match(store, m, side0, levels=None, force=False, max_wait=None, log=T
 
 
 def faithful_until(store, m, side0=0, **kw):
-    """Tick up to which the re-simulation of match `m` is provably consistent
-    with the recording (Fidelity), under the convention. -> dict(faithful_until,
-    diverged, diverged_at, crown_faithful_until, crown_diverged,
-    crown_diverged_at, recorded_end_tick, end_tick, end_consistent).
-    `fidelity_tol=` loosens the tower-health test."""
+    """The Fidelity results of re-simulating match `m` under the convention.
+
+    `fidelity_tol=` loosens the tower-health test.
+    """
     r = replay_match(store, m, side0, log=False, **kw)
     return {k: r[k] for k in ("faithful_until", "diverged", "diverged_at", "crown_faithful_until",
                               "crown_diverged", "crown_diverged_at", "recorded_end_tick",
                               "end_tick", "end_consistent")}
 
 
-# --------------------------------------------------------------------- env ---
 class _IdleTeacher:
-    """The teacher interface, doing nothing: GhostEnv installs a _FixedTeacher
-    per engine segment instead."""
+    """A teacher that does nothing; GhostEnv installs a _FixedTeacher per engine segment."""
 
     def set_deck(self, deck):
         pass
@@ -1585,14 +1458,12 @@ class _IdleTeacher:
 
 
 def _read_obs(game, team):
-    """The engine's observation as the wrapper's float32 vector (the same
-    values as np.array(list, dtype=np.float32), in half the time)."""
+    """The engine's observation as float32, faster than np.array(list)."""
     return np.frombuffer(array.array("f", game.get_observation_for_team(team)), dtype=np.float32)
 
 
 class _GhostStepper(gym_wrapper.MicroRoyaleEnv):
-    """Sits between RewardEnv and the engine env in the MRO, so RewardEnv.step's
-    `super().step(...)` reaches the ghost-aware advance."""
+    """Sits between RewardEnv and the engine env in the MRO, so RewardEnv.step reaches _advance."""
 
     def step(self, action, skip_frames=None):
         return self._advance(action, self.decision_ticks if skip_frames is None else skip_frames,
@@ -1605,9 +1476,8 @@ class GhostEnv(RewardEnv, _GhostStepper):
       ghost_store      cache directory (default data/ghost/v1, or $CR_GHOST_STORE)
       ghost_split      "train" (default) | "val" | "all"
       ghost_faced      "any" (default) | "variant" | "exact": whom the ghost really played
-      ghost_subst      False (default): only decks every card of which the engine
-                       has in the recorded form. True: also decks loaded with a
-                       missing Evolution/Hero replaced by its base card.
+      ghost_subst      True: also decks with a missing Evolution/Hero replaced by its
+                       base card (default False)
       ghost            (match index, side): always this ghost
       ghost_convention a CONVENTIONS name or a Convention (default CONVENTION); the
                        five keys below default to its fields
@@ -1615,7 +1485,7 @@ class GhostEnv(RewardEnv, _GhostStepper):
       ghost_after_end  "truncate" | "idle"
       ghost_max_wait   ticks an unaffordable recorded play waits before a top-up
       ghost_illegal    "wait" | "force" | "skip" (see the module docstring)
-      ghost_force      True = ghost_illegal "force" (the BC pipeline's forcing)
+      ghost_force      True = ghost_illegal "force"
       ghost_timing     "clock0" | "bc": see the module docstring
       ghost_start      None | T | (lo, hi): hand over mid-match at tick T / a
                        uniform multiple of decision_ticks in [lo, hi] (capped
@@ -1623,31 +1493,21 @@ class GhostEnv(RewardEnv, _GhostStepper):
       ghost_p_start    probability an episode uses ghost_start (1.0)
       ghost_log        True (default): keep env.glog (MatchLog) for the episode
       ghost_start_elixir  overrides the timing's start elixir (both bars, tick 0)
-      ghost_tower_troops  False | True (default: the convention's): each side's
-                       recorded tower card; the engine match is rebuilt per
-                       episode (the wrapper's own ai_tower_troop /
-                       opp_tower_troop keys are fixed at construction and are
-                       the alternative for one fixed pair)
-      ghost_guard      the tower guard (Guard). None (default) = "prefix" when
-                       the convention has guard=True, else "off".
-                       "prefix": only while a mid-match start replays both
-                       humans to the hand-over tick (the start state is the
-                       guarded one; the policy's own steps are never guarded).
-                       "match": the whole episode; for a recorded human on team
-                       0 (reset option "human"), i.e. dataset generation.
-      decision_ticks   (RewardEnv) engine ticks per step() without skip_frames,
-                       default 10. Follows it here: the grid mid-match starts
-                       are drawn on, the rounding of the recorded end, the
-                       MatchLog's sampling grid.
+      ghost_tower_troops  each side's recorded tower card (default: the convention's);
+                       the engine match is rebuilt per episode
+      ghost_guard      the tower guard. None (default): "prefix" if the convention has
+                       guard=True, else "off". "prefix": only while a mid-match start
+                       replays both humans (the policy's steps are never guarded).
+                       "match": the whole episode, for a recorded human on team 0.
+      decision_ticks   (RewardEnv) ticks per step(), default 10; also the grid for
+                       mid-match starts, the recorded end and the MatchLog.
 
     reset(options={"ghost": (m, side) | Ghost, "start_tick": T, "human": Ghost})
-    overrides the sampler for one episode. "human": a recorded side for team 0
-    (a Ghost with team 0 and this env's ai_deck): its Script is env.own_script,
-    its hand is installed before the first observation is read, and its level
-    (convention levels) and tower card (tower troops) are applied like the
-    ghost's; the caller feeds own_script.act(...) to step(). Everything else is
-    RewardEnv's (reward_spec, act_delay, obs_noise, opp_level ...). Scenario
-    injection is off.
+    overrides the sampler for one episode. "human" is a recorded side for team 0 with
+    this env's ai_deck: its Script is env.own_script, its hand, level and tower card
+    are applied before the first observation, and the caller feeds
+    own_script.act(...) to step(). Everything else is RewardEnv's. Scenario injection
+    is off.
 
     Public handles: ghost_script (team 1's Script), own_script (team 0's, with
     "human"), human_prefix (team 0's Script of a mid-match prefix), guard (the
@@ -1718,17 +1578,17 @@ class GhostEnv(RewardEnv, _GhostStepper):
         return self._s1
 
     def reobserve(self, seed=None):
-        """(observation, info) as reset() returns them, read again from the
-        engine as it is NOW: for a caller that changed the state after reset()
-        and before the first step (installed a hand, set elixir). Restarts the
-        per-episode readers (King latch, observation noise, v2 play tracker)."""
+        """(observation, info) as reset() returns them, re-read from the engine now.
+
+        For a caller that changed the state between reset() and the first step.
+        Restarts the per-episode readers (King latch, observation noise, v2 tracker).
+        """
         info = {}
         obs = self._refresh(seed, info)
         if self._v2 is not None:
             obs, info = self._v2.reset_out(self, obs, info, seed)
         return obs, info
 
-    # -- episode -------------------------------------------------------------------
     def _pick(self, seed, options):
         g = options.pop("ghost", None)
         if g is None:
@@ -1815,7 +1675,7 @@ class GhostEnv(RewardEnv, _GhostStepper):
         return obs, info
 
     def _prefix(self, g, start):
-        """Replay both humans to `start`; team 0 is then the policy's. -> ok."""
+        """Replay both humans to `start`, then team 0 is the policy's; returns success."""
         human = self._store.human(g.m, 1 - g.side)
         s0 = Script(human, self._max_wait, until=start, illegal=self._illegal)
         s0.install(self.game)
@@ -1833,8 +1693,7 @@ class GhostEnv(RewardEnv, _GhostStepper):
         return True
 
     def _refresh(self, seed, info):
-        """Re-read the first observation after the ghost's hand (and a mid-match
-        prefix) changed the state RewardEnv.reset observed."""
+        """Re-read the first observation after the ghost's hand or a prefix changed the state."""
         clean = np.array(self.game.get_observation_for_team(0), dtype=np.float32)
         self._last_obs = clean
         if self._king is not None:
@@ -1848,13 +1707,11 @@ class GhostEnv(RewardEnv, _GhostStepper):
         return self._noise.reset(clean, seed=None if seed is None else int(seed) + 9973,
                                  prefer=self._decks_in_play())
 
-    # -- one decision step -----------------------------------------------------------
     def _delayed_step(self, action, k):
         return self._advance(action, k, delayed=True)
 
     def _advance(self, action, k, delayed):
-        """RewardEnv's engine step, split at the ghost's ticks (and, with
-        act_delay, at our delayed plays): same return as MicroRoyaleEnv.step."""
+        """RewardEnv's engine step, split at the ghost's ticks and our delayed plays."""
         game, s1, log = self.game, self._s1, self.glog
         gd = self.guard if self._guard_live else None
         dl = self._delay if delayed else None
@@ -1924,8 +1781,7 @@ class GhostEnv(RewardEnv, _GhostStepper):
             self.teacher = _IdleTeacher()
         obs, _, term, trunc, info = out
         if dirty:
-            # The guard changed the board the wrapper just observed: read again
-            # what the wrapper read off it.
+            # The guard changed the board the wrapper just observed: re-read it.
             obs = _read_obs(game, 0)
             a = CE.EXTRA_SCALARS_START + 6
             info["enemy_tower_hp"] = np.asarray(obs[a:a + 3], dtype=np.float32) * CE.MAX_BUILDING_HP
@@ -1954,7 +1810,6 @@ class GhostEnv(RewardEnv, _GhostStepper):
         return obs, reward_sum, term, trunc, info
 
 
-# --------------------------------------------------------------------- CLI ---
 def _cmd_coverage(args):
     cov = get_store(args.store, args.timing).coverage()
     for label in ("all_replays", "faced_hog26_variant", "faced_hog26_exact", "faced_hog26_exact_validation"):

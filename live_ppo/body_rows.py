@@ -1,44 +1,25 @@
 """Observation rows for the bodies a card leaves behind, measured from the engine.
 
-Meant for live_ppo/body_rows.py: body_rows.patch next to this file adds it and the
-driver hooks (`--body-rows off|rows|on`, default off). "rows" uses ROW_ID / remap only
-(every other unit encodes byte for byte as before); "on" adds PROXY as well.
+The live encoder looks a unit's observation row up by `UnitObservation.card_sim_id`,
+and the stock table (`perception_encoder.card_table()`) has one row per card,
+measured on the card's first body. A body that appears later (a death spawn, a
+curse, a rebirth) or the second body type of a two-body card has no row, so it
+would be dropped or drawn with its parent's row (Golemite as a Golem). Training
+shows each of these bodies with its own HP, type, DPS, range and speed.
 
-Why (encoder coverage audit, 2026-11-27, runs/live_1127/ENCODER_COVERAGE.md):
-the live encoder looks a detected unit's observation row up by
-`UnitObservation.card_sim_id`, and the stock table (`perception_encoder.
-card_table()`) has one row per CARD, measured on the card's first body one
-tick after injection. A body that only appears later (a death spawn, a curse,
-a rebirth, the hero barrel's Barbarian) or the second body type of a two-body
-card has no row of its own, so the driver either drops it (the class maps to
-no card) or writes the parent card's row (Golemite drawn as a 4256-HP Golem,
-Lava Pups as a non-anti-air Lava Hound, Cursed Hogs as a ranged Mother Witch,
-the Rascal Girls as the Boy). The training observation shows each of these
-bodies with its own HP, type, DPS, range and speed.
+  PROXY        detector class -> a real card id, for classes with no card of their
+               own. Only the unit path reads it; proxies keep the tracker's unit
+               kind (troop / flyer / building) right.
+  ROW_ID       detector class -> a synthetic card id (>= 1000) whose row is the
+               body's. `remap(gs)` swaps the ids just before encoding, so
+               perception logs keep real card ids.
+  install(PE)  measures every ROW_ID body and adds the rows to PE.card_table().
 
-What this module does:
-
-  PROXY    detector class -> a real engine card id, for the classes the driver
-           maps to None today. Only the unit path reads it (tracker kind,
-           building test, UnitObservation); the opponent-play detector does not
-           call yolo_card_id. Proxies are chosen so the tracker's kind (troop /
-           fly / bld) is the body's own.
-  ROW_ID   detector class -> a synthetic card id (>= 1000) whose row is the
-           body's. `remap(gs)` swaps the id of matching units just before
-           encoding, so perception logs keep real card ids.
-  install(PE)  measures every ROW_ID body in the loaded engine and adds the rows
-           to PE.card_table() in place. Existing rows are never touched.
-
-How a row is measured (`measure`): the parent card is injected for team 1 at
-(3.5, 10.5), five rows in front of our left Princess Tower, at 1 HP where the
-body is a death spawn, so the tower's first arrow kills it (an arrow hits one
-target, so the spawned bodies start undamaged). Each tick the engine's own
-observation for team 0 is read at the cell of every body of the wanted engine
-id; the first tick on which such a body is alone in its integer cell, at its
-spawn HP, gives the row: the HP plane that is lit (type), its value times the
-troop divisor (max HP), and the opponent COUNT / FLY / AA / DPS / RANGE /
-SPEED planes. `validate()` runs the same procedure on stock cards and must
-reproduce their stock rows exactly (tested).
+`measure` injects the parent card for team 1 five rows in front of our left
+Princess Tower (at 1 HP for a death spawn, so the first arrow kills it) and reads
+the engine's team-0 observation on the first tick the body is alone in its cell at
+spawn HP. `validate()` runs the same procedure on stock cards and must reproduce
+their stock rows exactly. Driver option: `--body-rows off|rows|on|on-confirmed`.
 """
 from __future__ import annotations
 
@@ -112,15 +93,15 @@ def _env(PE, parent, recipe):
 
 
 def measure(PE, parent, body_id, recipe="full", name=None):
-    """CardAttributes of engine body `body_id` (spawned through card `parent`), as the
-    engine's observation for team 0 shows it on its first clean tick."""
+    """CardAttributes of engine body `body_id` (spawned through card `parent`) as the
+    team-0 observation shows it on its first clean tick."""
     P, W, H = PE.PLANE, PE.BOARD_WIDTH, PE.BOARD_HEIGHT
     base = PE.base_spatial()
     opp = _opp_channels(PE)
     env = _env(PE, parent, recipe)
     if not hasattr(env, "get_units"):
-        raise RuntimeError("body_rows needs an engine with get_units (patch 0039; build/gen2_k "
-                           "and later): run with CR_ENGINE set, or --body-rows off")
+        raise RuntimeError("body_rows needs an engine with get_units "
+                           "(the current engine build): run with CR_ENGINE set, or --body-rows off")
     spawn_hp = {}
     for _ in range(MAX_TICKS):
         env.step_self_play(PE.HAND_SIZE, 0.0, 0.0, PE.HAND_SIZE, 0.0, 0.0, 1)
@@ -200,26 +181,11 @@ def remap(gs):
     return replace(gs, units=tuple(units)) if changed else gs
 
 
-# ---------------------------------------------------------------------------------------
-# Variant "on-confirmed" (2026-11-27, driver --body-rows on-confirmed): "on" without
-# goblin-brawler, and a PROXY box reaches the tracker only once confirmed.
-#
-# Why (runs/live_1127/encoder_fixes, strict check of "on"; boxes counted on 7 sessions,
-# 2026-11-23..27, matches with a battle-log deck, conf >= 0.1; a box is "wrong" when its
-# parent card is not in the opponent's deck, or it is on our side):
-#   goblin-brawler          383 of 989 boxes wrong (39 %), 142 of them persistent; and
-#                           a 0.13 brawler box on a hidden Royal Ghost's tile (20261123-
-#                           101008 f1403) moved the ghost's track 0.01-0.09 tiles: 4 of
-#                           the 5 hud.cloaked differences.
-#   elixir-golem-big / mid, phoenix-big, barbarian-barrel-hero: 12 of 1093 wrong (1.1 %),
-#                           and every wrong one is a lone box: no box of the same card and
-#                           side within CONFIRM_TILES on any of the CONFIRM_FRAMES frames
-#                           before it (right boxes: 85-94 % have one). The 5th difference:
-#                           one elixir-golem-mid box (conf 0.52, 20261124-165545 m1 f1333,
-#                           no Elixir Golem in their deck) in a Lava Pup pile re-shuffled
-#                           the tracker's matching there; 19 frames later a track 5 tiles
-#                           away voted royal-ghost and the gate hid a Hog Rider.
-# A confirmed body enters one frame (~85 ms) later than in "on".
+# Variant "on-confirmed": "on" without goblin-brawler, whose boxes are often wrong,
+# and a PROXY box reaches the tracker only once confirmed. A wrong proxy box is
+# almost always a lone box with no box of the same card and side nearby in the
+# frames before it, and one such box can re-shuffle the tracker's matching. A
+# confirmed body enters one frame later than in "on".
 PROXY_CONFIRMED = {k: v for k, v in PROXY.items() if k != "goblin-brawler"}
 CONFIRM_FRAMES = 3
 CONFIRM_TILES = 1.5
@@ -227,10 +193,12 @@ CONFIRM_MAX_S = 1.0             # history older than this (a pause, a new match)
 
 
 class ProxyConfirm:
-    """drop(dets, t) -> set of id() of the PROXY boxes in `dets` that are not confirmed: no
-    box of the same proxy card and side within CONFIRM_TILES on one of the last
-    CONFIRM_FRAMES calls (each at most CONFIRM_MAX_S old). Every box of the frame, kept or
-    not, goes into the history. Boxes of other classes are never dropped."""
+    """Gate PROXY boxes on confirmation.
+
+    drop(dets, t) returns the id() of each PROXY box with no box of the same proxy card
+    and side within CONFIRM_TILES on one of the last CONFIRM_FRAMES calls (each at most
+    CONFIRM_MAX_S old). Every box of the frame goes into the history.
+    """
 
     def __init__(self, proxy=None, frames=CONFIRM_FRAMES, tiles=CONFIRM_TILES, max_s=CONFIRM_MAX_S):
         self.proxy = PROXY_CONFIRMED if proxy is None else proxy

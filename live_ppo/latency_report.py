@@ -106,7 +106,7 @@ def main(runs):
         lo = math.floor(np.percentile(tot, 10) * TICKS_PER_SECOND)
         hi = math.ceil(np.percentile(tot, 90) * TICKS_PER_SECOND)
         print(f"suggested training --act-delay {lo},{hi},2  ({lo / 10:.1f}-{hi / 10:.1f} s per episode, "
-              f"+0-0.2 s jitter per play; current gen-2 setting 2,5,2)")
+              f"+0-0.2 s jitter per play)")
 
 
 if __name__ == "__main__":

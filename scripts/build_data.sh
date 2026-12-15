@@ -20,7 +20,7 @@ bash video_dataset/fetch_il_replay.sh                                   # data/i
 [ -d data/ghost/v1 ]                        || $PY -I training/ghost_data.py build --procs "$PROCS"
 [ "$what" = bc ] || { echo "ghost store and deck pools ready"; exit 0; }
 
-# The released imitation checkpoints were trained on data built with an older engine (fork tag
+# The released imitation checkpoints were trained on data built with an older engine (engine tag
 # gen2-data). Building with the current engine works too; rows then differ slightly.
 for set in hog_g2 all_g2; do
   root=data/bc2/$set

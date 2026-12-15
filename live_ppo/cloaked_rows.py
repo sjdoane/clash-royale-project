@@ -1,15 +1,10 @@
 """Observation rows for cloaked cards (Royal Ghost), measured from the engine.
 
-Why this exists (2026-11-27, live misses): `perception_encoder.card_table()`
-builds each card's attribute row by injecting the card and diffing the
-observation one tick later. A cloaked unit is skipped by
-`ClashEnv::extractObservationForTeam` (`!isSeenOnBoard()`), so the probe sees
-nothing and Royal Ghost (47) and its Evolution (136) get NO row. `encode`
-then drops every live Royal Ghost box silently (`attrs is None: continue`),
-whether the ghost was walking or hitting our tower. The detector does box it
-on the real screen (the opponent's cloaked ghost is drawn translucent): in
-runs/live/20261127-010105 match 6 it boxed it at 0.9 for 16 s from their
-bridge to our tower, and none of it reached the observation.
+`perception_encoder.card_table()` builds each card's attribute row by injecting
+the card and diffing the observation one tick later. A cloaked unit is skipped
+by `ClashEnv::extractObservationForTeam` (`!isSeenOnBoard()`), so Royal Ghost
+(47) and its Evolution (136) would get no row and `encode` would drop every
+live Royal Ghost box, although the detector boxes the translucent ghost well.
 
 The row is measured the same way the stock table is, with the ghost REVEALED:
 an Elixir Collector (no attack) is injected for the enemy next to it, the

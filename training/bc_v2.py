@@ -1,15 +1,13 @@
 """Behaviour cloning of net_v2 on a BC dataset at any decision step, and an
 evaluation that is comparable across decision rates.
 
-    # train (GPU)
-    .venv/bin/python -m training.bc_v2 train --run bc_v2_5hz --data hog26_5hz --minutes 90
-    # held-out comparison of any checkpoints, each on its own dataset
-    .venv/bin/python -m training.bc_v2 eval --weights checkpoints/bc_hog26.pth --data hog26 \
-        --weights checkpoints/bc_v2_5hz.pth --data hog26_5hz --out runs/bc_v2_5hz/compare.json
+    .venv/bin/python -m training.bc_v2 train --run <run> --data <dataset> --minutes 90
+    # held-out comparison of checkpoints, each on its own dataset
+    .venv/bin/python -m training.bc_v2 eval --weights <a.pth> --data <a> --weights <b.pth> --data <b> --out <json>
 
 Training is bc.py's recipe (whole matches in order, TBPTT with the LSTM state
 carried, the PPO masks, win-weighting, relocated labels down-weighted, critic on
-the discounted REAL outcome) with these differences:
+the discounted real outcome) with these differences:
 
   * the decision step comes from the dataset's meta.json (`decision_ticks`,
     10 if absent) and the per-decision constants are re-derived from it:
@@ -17,21 +15,20 @@ the discounted REAL outcome) with these differences:
   * with net_v2's wait/act gate the card loss is split: a gate BCE on every
     decision row (no-op rows weighted by w_noop = p_play/p_noop, the class
     balance bc.py uses) plus a card CE on play rows only (label smoothing over
-    the LEGAL cards), so the no-op weight never touches which card is chosen;
+    the legal cards), so the no-op weight never touches which card is chosen;
   * the post-hoc no-op shift starts at -log(w_noop) and is then re-fitted (one
-    scalar, 1-D search on the gate NLL) on a CALIBRATION split carved from the
+    scalar, 1-D search on the gate NLL) on a calibration split carved from the
     training matches (sha1(tag) % 40 == 1, disjoint from the validation rule
-    % 20 == 0), and model selection uses the same split, so the 424 held-out
-    matches are only ever used for the final report.
+    % 20 == 0); model selection uses the same split, so the held-out matches
+    are only used for the final report.
 
 Evaluation (`evaluate_common`) runs any net with the shared interface on its own
 dataset, and reports
   per human play: card-given-play accuracy and NLL, exact / within-one-tile cell
                   and cell NLL (teacher-forced on the human card), per card id;
   per decision row: mean P(play) vs human rate, ECE, AUC (native rate);
-  per 1-s window: P(>= 1 play in the window) = 1 - prod(1 - p_k) over the
-                  window's rows up to and including the human's first play
-                  there (the rows after it are off the human path), against
+  per 1-s window: P(>= 1 play in the window) from the per-row p_k (see
+                  summarize() for the rows after the human's play), against
                   "the human played in this window": NLL, ECE, AUC, and the
                   expected plays per second (sum of p_k) against the human's.
 At 1 Hz a window is one row, so those reduce to the per-row numbers.
@@ -60,9 +57,6 @@ NOOP = C.NOOP
 TICKS_PER_SECOND = 10        # engine tick = 0.1 s (bcdata/il_replay_bc time axis)
 
 
-# ---------------------------------------------------------------------------
-# Data
-# ---------------------------------------------------------------------------
 def dataset_meta(name):
     p = C.data_dir("bc", name, "meta.json")
     meta = json.load(open(p)) if os.path.exists(p) else {}
@@ -97,9 +91,6 @@ def per_decision_constants(ticks):
             "card_rotation_rows": 30 / k}
 
 
-# ---------------------------------------------------------------------------
-# Losses
-# ---------------------------------------------------------------------------
 def v2_losses(net, b, out, smooth=0.05, cell_smooth=0.1, w_noop=1.0, lost_weight=1.0,
               value_coef=0.5, relocated_weight=0.3):
     if not getattr(net, "gate", False):
@@ -164,9 +155,6 @@ def v2_losses(net, b, out, smooth=0.05, cell_smooth=0.1, w_noop=1.0, lost_weight
     return loss, st
 
 
-# ---------------------------------------------------------------------------
-# Evaluation, comparable across decision rates
-# ---------------------------------------------------------------------------
 def _auc(p, y):
     p, y = np.asarray(p, np.float64), np.asarray(y, bool)
     npos, nneg = y.sum(), (~y).sum()
@@ -288,7 +276,7 @@ def summarize(r, rows_per_second, card_names=None):
     v = r["w"] > 0
     dec = r["dec"] & v
     m = {}
-    # ---- per decision row (native rate)
+    # per decision row (native rate)
     p, y = r["p_play"][dec], r["y"][dec]
     m["rows_per_second"] = rows_per_second
     m["n_decision_rows"] = int(dec.sum())
@@ -297,7 +285,7 @@ def summarize(r, rows_per_second, card_names=None):
     m["row_ece"] = _ece(p, y)
     m["row_auc"] = _auc(p, y)
     m["row_play_nll"] = _bce(p, y)
-    # ---- per 1-s window
+    # per 1-s window
     rps = int(round(rows_per_second))
     ep, t = r["ep"][dec], r["t"][dec]
     win = t // rps
@@ -316,7 +304,7 @@ def summarize(r, rows_per_second, card_names=None):
             # P(>= 1 play in the window) needs the hazard on the steps after the
             # human's play had they NOT played, which is unobserved (the rows
             # after it are post-play states). Truncating at the play biases play
-            # windows low (AUC < 0.5 at 5 Hz); instead hold the hazard at the
+            # windows low; instead hold the hazard at the
             # play step's value for the rest of the window. A no-op at 1 Hz.
             rest = rps - 1 - int(t_s[a + j] % rps)
             q = np.prod(1 - pp[:j + 1]) * (1 - pp[j]) ** rest
@@ -338,7 +326,7 @@ def summarize(r, rows_per_second, card_names=None):
     m["sec_play_nll"] = _bce(pw, yw)
     m["sec_expected_plays"] = float(np.mean(ew))
     m["sec_human_plays"] = float(np.mean(hw))
-    # ---- per human play
+    # per human play
     play = dec & r["y"]
     m["n_plays"] = int(play.sum())
     m["card_given_play"] = float((r["card_pred"][play] == r["card"][play]).mean())
@@ -407,9 +395,6 @@ def fit_noop_shift(r, lo=-3.0, hi=3.0, n=121):
     return best
 
 
-# ---------------------------------------------------------------------------
-# Training
-# ---------------------------------------------------------------------------
 def train(a):
     device = torch.device(a.device)
     torch.manual_seed(a.seed)

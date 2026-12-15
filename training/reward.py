@@ -1,4 +1,4 @@
-"""The minimal reward (TRAINING_PLAN.md section 5), computed outside the engine.
+"""The minimal reward, computed outside the engine.
 
     r_t = outcome_t                                   +1 win / -1 loss / `draw` on a draw, terminal only
         + gamma * Phi(s_{t+1}) * (1 - done) - Phi(s_t) potential-based tower shaping (Ng et al. 1999)
@@ -8,52 +8,34 @@ Phi(s) = w_tower * ( mean_i g(d_enemy_i) - mean_i g(d_own_i) ), d = damage fract
 a tower (1 - hp/hp0, King/left/right), g(d) = d for k=0 else (e^{kd}-1)/(e^k-1)
 (convex: finishing a hurt tower is worth more than chipping a full one).
 Phi(terminal) := 0, so sum_t gamma^t F_t = -Phi(s_0) = 0 on every episode and the
-term is exactly policy-invariant (the engine's own tower term is not: it leaves
-gamma^T Phi(s_T) as a hidden terminal bonus -- engine CLAUDE.md, "Reward").
+term is policy-invariant (the engine's own tower term leaves gamma^T Phi(s_T) as a
+terminal bonus).
 
 leak_t = elixir generated during the step that could not be banked:
     gen  = ELIXIR_REGEN_RATE * multiplier * ticks
     kept = e_{t+1} - e_t + spent_{t+1} - spent_t
     leak = clip(gen - kept, 0, gen)   only when e_{t+1} is at the cap
-c is sized so that leaking for an ENTIRE max-length match (3600 ticks incl.
-overtime, ~273 elixir) costs `leak_worst` (default 0.2) of a win.
+c is sized so that leaking for a whole max-length match costs `leak_worst` of a win.
+Every term is a function of the observation, so BC computes the same returns from
+the human dataset to pre-train the critic.
 
-Everything is a function of the observation (tower HP scalars, own elixir,
-own cumulative spend, elixir phase), so the BC stage computes the SAME returns
-from the human dataset to pre-train the critic.
+Optional terms, off by default:
+  w_king        zero-sum King activation term: -w_king when the enemy King first wakes
+                from damage, +w_king when ours does. A wake caused by a Princess Tower
+                falling is not penalised (`KingWakeLatch`).
+  king_chip     weight on a King's damage fraction in Phi while both its Princesses
+                stand. Applied to both teams, so Phi1 = -Phi0 still holds.
+  w_unilateral  unilateral overflow (from FirstLight-Zero): w accumulates elixir leaked
+                while the opponent is not also at the cap and resets when both are full;
+                a step pays the increase of c*w^2, capped per transition. Per seat.
+  act_delay     env config for `ActuationDelay`: a card chosen at decision t is played
+                d ticks later. While it is in flight the observation already shows it
+                spent (cost off the elixir scalar, its slot's cost zeroed).
 
-Optional (off by default, ppo_league26 only): the enemy-KING-ACTIVATION term,
-`w_king` of a win, ZERO-SUM between the seats. When the team-1 King first
-wakes from DAMAGE we pay -w_king (the opponent +w_king); when ours first wakes
-from damage we get +w_king (they -w_king). A wake caused by a Princess Tower
-falling is not penalised (`KingWakeLatch`). w_king = 0 leaves every number
-above bit-identical.
-
-Optional FirstLight-Zero ports (docs/firstlight_zero_study.md R4/R6/R7), all off
-by default so every number above stays bit-identical:
-
-  king_chip      weight on a King's damage fraction in Phi while BOTH of its
-                 Princesses stand (FLZ `king_shaping_mode='hp_point_weighted'`,
-                 0.2). Applied to both teams, so Phi1 = -Phi0 still holds.
-  w_unilateral   the unilateral overflow term (FLZ reward.py, `0.075 * w^2`):
-                 w accumulates the elixir we leak while the opponent is NOT also
-                 at the cap and resets when both are full; the step pays the
-                 increase of c*w^2, capped at 0.1 per transition. Per seat, like
-                 the leak term (not zero-sum).
-  act_delay      (env config, `ActuationDelay`): a card chosen at decision t is
-                 executed d ticks later, d = an episode delay in [lo, hi] plus a
-                 per-play jitter in [0, jitter]. While it is in flight the
-                 returned observation already shows it spent (its cost taken off
-                 the elixir scalar, its hand slot's cost zeroed, so the
-                 affordability mask blocks it): the "in-flight card" feature,
-                 built from the existing observation layout, no engine change.
-
-How it reaches the PPO loop without editing engine/: `RewardEnv` (a subclass of
-the engine's MicroRoyaleEnv) publishes `r_shape` (tower F - c*leak) in `info`
-and keeps the env's own reward = the pure engine outcome. `install_reward()`
-then rebinds three names in `python_ai.rl.base_trainer`'s namespace:
-compute_shaping -> reads info["r_shape"], flawless_defense_bonus -> 0,
-DRAW_PENALTY -> -draw. Everything else in the engine's loop is unchanged.
+`RewardEnv` publishes `r_shape` (tower F - c*leak) in `info` and keeps the env's
+reward as the pure engine outcome. `install_reward()` rebinds compute_shaping,
+flawless_defense_bonus and DRAW_PENALTY in `python_ai.rl.base_trainer`, so the
+engine's PPO loop runs unchanged.
 """
 import math
 import random
@@ -72,11 +54,11 @@ DEFAULT_DRAW = 0.0
 DEFAULT_W_KING = 0.0
 DEFAULT_KING_CHIP = 1.0
 DEFAULT_W_UNILATERAL = 0.0
-#: FLZ's per-transition cap on the overflow penalty (reward.py, step_penalty_cap).
+#: Per-transition cap on the unilateral overflow penalty.
 UNILATERAL_STEP_CAP = 0.1
 SKIP_TICKS = 10
-# The engine's hard match end (patch 0004: 3000, overtime expires at 5:00);
-# 3600 on an engine without it, the training max_ticks.
+# The engine's hard match end (3000 ticks, end of overtime); 3600 on an engine
+# without MATCH_END_TICK.
 MAX_TICKS = int(getattr(C.E.ClashRoyaleEnv, "MATCH_END_TICK", 3600))
 
 
@@ -100,11 +82,9 @@ def _g(d, k):
 def tower_damage_fracs(obs):
     """(own (N,3), enemy (N,3)) damage fractions from the observation.
 
-    Each is 1 - hp / that tower's own max hp, so a tower of any level runs 0 -> 1.
-    On a gen-2 engine (C.TOWER_OBS_OWN_MAX) the scalar already is that fraction.
-    On an older one it is hp / MAX_BUILDING_HP, rescaled by the level-11 hp0,
-    which is right only at level 11: against a level-15 tower it read the first
-    31% of damage as none (engine UPSTREAM item 44).
+    Each is 1 - hp / that tower's own max hp. With C.TOWER_OBS_OWN_MAX the scalar
+    already is that fraction; otherwise it is hp / MAX_BUILDING_HP, rescaled by the
+    level-11 hp0, which is exact only at level 11.
     """
     obs = np.atleast_2d(obs)
     own = obs[:, C.EXTRA + 3:C.EXTRA + 6].astype(np.float64)
@@ -149,19 +129,12 @@ def elixir_leak(obs0, obs1, ticks=SKIP_TICKS):
 
 
 class KingWakeLatch:
-    """Per-episode, per-team "has this King been activated yet", from tower HP.
+    """Per-episode, per-team King activation latch, rebuilt from tower HP.
 
-    The engine's `Tower::awake` latch is not bound to Python, so it is
-    reconstructed from what is: `get_tower_hp` / `get_tower_max_hp` (slot 0 =
-    King, 1/2 = Princesses, board coordinates, destroyed reads <= 0). The
-    engine wakes a King on ANY damage (hp < maxHp) or on a Princess of its team
-    being destroyed. Called once after every env step:
-
-      * a Princess of that team is down (this step or earlier) -> latch, cause
-        "tower" (not penalised). A step where the King is hit AND a Princess
-        falls counts as "tower": the conservative reading.
-      * otherwise King hp < max -> latch, cause "damage" (penalised). Damage to
-        a team's King can only come from the other team, so it is attributable.
+    The engine's `Tower::awake` is not bound to Python. Tower slot 0 is the King,
+    1/2 the Princesses; destroyed reads <= 0. Called once after every env step.
+    A Princess down latches cause "tower" (also when the King was hit in the same
+    step); otherwise King hp < max latches cause "damage".
     """
 
     def __init__(self):
@@ -171,8 +144,7 @@ class KingWakeLatch:
         self.woken = [False, False]
 
     def update(self, game):
-        """-> (cause0, cause1): None / "damage" / "tower" for a King that woke
-        on this step (team 0 = ours, team 1 = the opponent's)."""
+        """(cause0, cause1), each None, "damage" or "tower" for a King that woke this step."""
         out = [None, None]
         for team in (0, 1):
             if self.woken[team]:
@@ -189,12 +161,12 @@ class KingWakeLatch:
 
 
 class UnilateralOverflow:
-    """FLZ's unilateral overflow term for one seat (firstlight_zero/reward.py).
+    """Unilateral overflow penalty for one seat.
 
-    step(leak, self_full, opp_full) -> penalty >= 0. Only a step that ends with
-    this seat at the cap counts; leaking while the opponent is also full resets
-    the account (no penalty), otherwise w grows by the leak and the step pays
-    c*w^2 minus what was already paid, capped at `cap`.
+    step(leak, self_full, opp_full) returns a penalty >= 0. Only a step that ends with
+    this seat at the cap counts; if the opponent is also full the account resets,
+    otherwise w grows by the leak and the step pays c*w^2 minus what was already paid,
+    capped at `cap`.
     """
 
     def __init__(self, coef, cap=UNILATERAL_STEP_CAP):
@@ -242,7 +214,7 @@ class RewardSpec:
         d = {"gamma": self.gamma, "w_tower": self.w_tower, "k": self.k,
              "leak_worst": self.leak_worst, "c_leak": self.c_leak, "draw": self.draw}
         if self.w_king:
-            # Only when on, so ppo_bc26's stamped reward dict is unchanged.
+            # Only when on, so the stamped reward dict of runs without it is unchanged.
             d["w_king"] = self.w_king
         if self.king_chip != DEFAULT_KING_CHIP:
             d["king_chip"] = self.king_chip
@@ -251,19 +223,17 @@ class RewardSpec:
         return d
 
     def shaping(self, obs0, obs1, done, ticks=SKIP_TICKS):
-        """(F_tower, leak_elixir) for one transition batch; Phi(terminal) = 0.
-        `ticks`: engine ticks between obs0 and obs1 (the decision interval)."""
+        """(F_tower, leak_elixir) for one transition batch; `ticks` is the interval between obs0 and obs1."""
         phi0 = potential(obs0, self.w_tower, self.k, self.king_chip)
         phi1 = potential(obs1, self.w_tower, self.k, self.king_chip) * (1.0 - np.asarray(done, np.float64))
         return self.gamma * phi1 - phi0, elixir_leak(obs0, obs1, ticks)
 
     def episode_rewards(self, obs, outcome, ticks=SKIP_TICKS):
-        """Per-step rewards for one recorded episode (obs (T, D) in time order, the
-        last row is the final decision state). Used by BC for critic targets.
-        `ticks`: engine ticks between consecutive rows (the decision interval).
+        """Per-step rewards for one recorded episode, obs (T, D) in time order (BC critic targets).
 
-        The transition out of the last row is terminal (we have no s_T row), so
-        its shaping is -Phi(s_{T-1}) and the outcome lands on it."""
+        The transition out of the last row is terminal, so its shaping is -Phi(s_{T-1})
+        and the outcome lands on it. `ticks` is the interval between rows.
+        """
         T = len(obs)
         r = np.zeros(T, dtype=np.float64)
         if T > 1:
@@ -282,9 +252,6 @@ class RewardSpec:
         return out
 
 
-# ---------------------------------------------------------------------------
-# The env side
-# ---------------------------------------------------------------------------
 from python_ai.envs import gym_wrapper  # noqa: E402
 
 from training import obs_v2  # noqa: E402
@@ -297,8 +264,7 @@ FULL_ELIXIR = 9.99
 
 
 class _FixedTeacher:
-    """Team 1 for one engine sub-step: a given (slot, x, y) and ability flags,
-    in team 1's own frame (step_self_play mirrors it)."""
+    """Team 1 for one engine sub-step: a fixed (slot, x, y) and ability flags in team 1's frame."""
 
     def __init__(self, slot=C.NOOP, x=0.0, y=0.0, ab=(False, False)):
         self.slot, self.x, self.y, self.ab = int(slot), float(x), float(y), tuple(ab)
@@ -311,7 +277,7 @@ class _FixedTeacher:
 
 
 class ActuationDelay:
-    """Touch -> execution latency for network-controlled seats (FLZ R4).
+    """Touch-to-execution latency for network-controlled seats.
 
     A card chosen at tick t is queued as (t + d, card id, x, y) and played when
     its tick comes, from whatever hand slot holds that card id then (dropped if
@@ -348,8 +314,10 @@ class ActuationDelay:
         return None
 
     def next_event(self, tick):
-        """The earliest tick > `tick` at which something is due, or None; tick + 1
-        if a second play is already due at `tick` (one card per engine step)."""
+        """Earliest tick > `tick` with a play due, or None.
+
+        Returns tick + 1 if a play is already due, since the engine takes one card per step.
+        """
         ts = [e[0] for q in self.pending.values() for e in q]
         if any(t <= tick for t in ts):
             return tick + 1
@@ -377,21 +345,17 @@ def _spell_radius(card_id):
 
 
 class RewardEnv(gym_wrapper.MicroRoyaleEnv):
-    """MicroRoyaleEnv + the minimal reward's shaping in info['r_shape'], and the
-    real-deck opponent sampler (training/opponents.py) when `real_pool` is set.
+    """MicroRoyaleEnv with the minimal reward's shaping in info['r_shape'].
 
-    The returned reward stays the engine's pure outcome (+1/-1/0), so the engine
-    trainer's win/draw bookkeeping (|r| > 0.5) keeps working unchanged.
+    With `real_pool` set, the opponent deck comes from training/opponents.py. The returned
+    reward stays the engine outcome (+1/-1/0), which the trainer's win/draw count relies on.
 
-    `act_delay` = (lo, hi, jitter) ticks turns on ActuationDelay for our seat
-    (and, in LeagueEnv, for a network-controlled seat 1). The UtilityTeacher is
-    never delayed and still decides once per decision step.
+    `act_delay` = (lo, hi, jitter) ticks delays our seat (and a network seat 1 in
+    LeagueEnv). The UtilityTeacher is never delayed and decides once per decision step.
 
-    `opp_level` sets team 1's card AND tower level (engine set_team_level). An
-    int fixes it (eval: 11, 13, 15). (cap, p_cap, lo) samples it per episode:
-    the cap with probability p_cap, else uniform in [lo, cap], so the levels
-    already learned stay in the mix; `set_opp_level_cap` moves the cap (the
-    trainer's 11 -> 15 curriculum). Our own seat stays at the tournament level.
+    `opp_level` sets team 1's card and tower level. An int fixes it; (cap, p_cap, lo)
+    samples the cap with probability p_cap, else uniform in [lo, cap].
+    `set_opp_level_cap` moves the cap. Our own seat stays at the tournament level.
     """
 
     def __init__(self, env_config=None):
@@ -402,20 +366,18 @@ class RewardEnv(gym_wrapper.MicroRoyaleEnv):
         self._fixed_deck = env_config.pop("fixed_opp_deck", None)
         act_delay = env_config.pop("act_delay", None)
         opp_level = env_config.pop("opp_level", None)
-        # Engine ticks per decision step when step() is called without
-        # skip_frames (10 = the 1 Hz every gen-1 policy decided at; gen-2: 5).
-        # The elixir-leak term uses the ticks a step really advanced.
+        # Engine ticks per decision step when step() gets no skip_frames
+        # (10 for the older network, 5 for NetV3). The leak term uses the ticks
+        # a step really advanced.
         self.decision_ticks = int(env_config.pop("decision_ticks", SKIP_TICKS))
         if self.decision_ticks < 1:
             raise ValueError("decision_ticks must be >= 1")
-        # Perception noise on the ACTOR's observation only (training/obs_noise.py).
-        # None / False = off. True, a JSON path, or a dict of overrides = on.
+        # Perception noise on the actor's observation only (training/obs_noise.py).
+        # None / False = off; True, a JSON path or a dict of overrides = on.
         noise_spec = env_config.pop("obs_noise", None)
-        # Observation v2 tail (training/obs_v2.py): recent plays of both sides,
-        # spells in the air, our next card, appended after the engine's floats.
-        # obs_v2=False gives the engine observation alone (old checkpoints run
-        # either way: they ignore the tail). obs_v2_noise (True / dict / JSON
-        # path) degrades the opponent part like the live reader (obs_noise.TailNoise).
+        # Observation v2 tail (training/obs_v2.py) is appended after the engine's
+        # floats; obs_v2=False gives the engine observation alone. obs_v2_noise
+        # degrades the opponent part like the live reader (obs_noise.TailNoise).
         v2_on = env_config.pop("obs_v2", True)
         v2_noise = env_config.pop("obs_v2_noise", None)
         self._v2 = None
@@ -504,16 +466,15 @@ class RewardEnv(gym_wrapper.MicroRoyaleEnv):
         return obs, info
 
     def _team1_level(self):
-        """Team 1's card level; 11 on an engine without set_team_level (pre-0008)."""
+        """Team 1's card level; 11 on an engine without set_team_level."""
         get = getattr(self.game, "get_team_card_level", None)
         return int(get(1)) if get is not None else 11
 
     def set_opp_level_cap(self, cap):
-        """The curriculum hook: the next episodes sample team 1's level up to `cap`."""
+        """Curriculum hook: later episodes sample team 1's level up to `cap`."""
         if self._opp_level is not None:
             self._opp_level[0] = int(cap)
 
-    # -- actuation delay -----------------------------------------------------------
     def _team1_delayed(self):
         """True when team 1 is a network seat whose card plays go through the delay."""
         return self._delay is not None and getattr(self.teacher, "delayable", False)
@@ -522,9 +483,11 @@ class RewardEnv(gym_wrapper.MicroRoyaleEnv):
         return list(self.game.get_hand() if team == 0 else self.game.get_hand_for_team(1))
 
     def inflight_obs(self, obs, team=0):
-        """`obs` as the live screen shows it while cards are in flight: each one's
-        cost already off the elixir scalar and its slot's cost zeroed (so the
-        affordability mask blocks it)."""
+        """`obs` as the live screen shows it while cards are in flight.
+
+        Each card's cost is already off the elixir scalar and its slot's cost is zeroed,
+        so the affordability mask blocks it.
+        """
         if self._delay is None or not self._delay.pending[team]:
             return obs
         o = np.array(obs, dtype=np.float32, copy=True)
@@ -608,8 +571,10 @@ class RewardEnv(gym_wrapper.MicroRoyaleEnv):
         return list(C.deck_ids()) + [int(c) for c in deck]
 
     def _own_spell(self, action):
-        """(card id, x, y, radius, last-played tick) if the action asks for a
-        spell from the hand, else None. The noise model hides units under it."""
+        """(card id, x, y, radius, last-played tick) if the action plays a spell, else None.
+
+        The noise model hides units under the spell.
+        """
         try:
             slot = int(action["card_index"])
         except (KeyError, TypeError, IndexError):
@@ -694,7 +659,7 @@ class RewardEnv(gym_wrapper.MicroRoyaleEnv):
 
 
 def install_reward(spec):
-    """Rebind the engine loop's shaping names to the minimal reward (see module doc)."""
+    """Rebind the engine loop's shaping names to the minimal reward."""
     from python_ai.rl import base_trainer as bt
     from python_ai.rl import engine_stats as es
 

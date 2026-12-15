@@ -1,7 +1,4 @@
-"""live_ppo/unit_tracker.py rules, on hand-made detections.
-
-    .venv/bin/python -m pytest -q live_ppo/eval/test_unit_tracker.py
-"""
+"""Tests for the live_ppo/unit_tracker.py rules on hand-made detections."""
 from __future__ import annotations
 
 import sys

@@ -1,45 +1,28 @@
-"""Fractional elixir from the integer reading: one estimator for the live driver
-and for the simulator's randomization layer (training/sim2real.py).
+"""Fractional elixir from the integer reading, for the live driver and for the
+simulator's randomization layer (training/sim2real.py).
 
-The policy was trained on the true, fractional bar; the live readers give an
-integer (the CRBAB bar reading, floor of the bar). The fraction is not lost,
-though: the bar regenerates at a known rate (1 elixir per 2.8 s, twice that
-after 2:00 on the match clock, three times after 4:00: the engine's
-ELIXIR_REGEN_RATE = 1/28 per tick, DOUBLE / TRIPLE_ELIXIR_TICK = 1200 / 2400),
-every card costs a whole number, so a play leaves the fraction as it was, and
-each time the integer ticks over the fraction is known to be (just past) zero.
+The policy was trained on the true fractional bar, but the live readers give an
+integer. The fraction can be recovered: the bar regenerates at a known rate (1 elixir
+per 2.8 s, x2 after 2:00 and x3 after 4:00 on the match clock), card costs are whole
+numbers, and each time the integer ticks over the fraction is just past zero.
 
-`ElixirEstimator` keeps the set of bar values the readings so far allow, as an
-interval [lo, hi]:
+`ElixirEstimator` keeps the interval [lo, hi] of bar values the readings allow:
 
   predict   both ends grow at the regeneration rate (cap 10), `drift` apart;
-  reading   integer d says the bar is in [d - lead_hi, d + 1 - lead_lo]: the
-            interval is cut to that. A tick-over therefore pins the fraction to
-            the regeneration since the previous reading; a tick-over that was
-            predicted but not shown holds the estimate just under d + 1;
-  play      a reading the interval cannot explain within `margin`, while one of
-            our plays is settling (announced by `own_play`, or the reading
-            dropped), moves the interval by whole elixir and keeps the fraction.
-            From a full bar the fraction restarts at the play instead, and only
-            `cap_hold_s` after it: the game's bar sits on the whole number for
-            1.0 s after a play from 10 before it refills (11 of 11 such plays
-            in the recordings: 0.99-1.09 s, at 1x and at 2x alike). The engine
-            has no such wait, so the simulator's layer passes cap_hold_s=0;
-  misread   a reading that jumps up with no play is believed after `persist_s`
-            and then syncs to the bottom of its cell (never above the truth);
-  bar fill  optionally (`fill=`), the fractional reading of the bar from
-            `bar_fill`: used when it agrees with the integer's cell and with the
-            prediction, ignored for `fill_hold_s` after a drop (drain animation).
+  reading   integer d cuts the interval to [d - lead_hi, d + 1 - lead_lo], so a
+            tick-over pins the fraction;
+  play      a reading the interval cannot explain within `margin` while one of our
+            plays is settling shifts the interval by whole elixir. From a full bar
+            the fraction restarts at the play, after `cap_hold_s`: the game holds a
+            bar that was full on the whole number for about 1 s after a play. The
+            engine has no such wait, so the simulator passes cap_hold_s=0;
+  misread   a reading that jumps up with no play is believed after `persist_s`;
+  bar fill  optionally (`fill=`), the fractional reading from `bar_fill`, used when
+            it agrees with the integer and the prediction.
 
-`value` is lo + q (hi - lo) + bias and, with `clamp`, is held inside
-[d, d + 0.99] whenever this update had a reading: the estimate then never
-claims an elixir the reading does not show. While the fraction is unknown (the
-interval wider than half an elixir: before the first tick-over of a match, after
-a long gap) q is `wide_q`, towards the bottom of the cell.
-
-Times are seconds on one clock (any origin). No engine or driver import: plain
-Python, numpy only for `bar_fill`. Tested in eval/test_elixir_estimate.py;
-measured on recordings by eval/elixir_estimate_replay.py.
+`value` is lo + q (hi - lo) + bias, clamped to [d, d + 0.99] with `clamp` when this
+update had a reading. While the interval is wider than half an elixir, q is `wide_q`.
+Times are seconds on one clock. Tested in eval/test_elixir_estimate.py.
 """
 from __future__ import annotations
 
@@ -68,7 +51,6 @@ class ElixirEstimator:
         self.rate, self.cap_hold_s = float(rate), float(cap_hold_s)
         self.reset()
 
-    # -- state ------------------------------------------------------------------
     def reset(self, elixir=None):
         """Forget everything (a new match). `elixir`: the known starting value."""
         self.lo = self.hi = None if elixir is None else float(elixir)
@@ -83,15 +65,16 @@ class ElixirEstimator:
         self.n_shift = self.n_sync = self.n_fill = 0
 
     def own_play(self, t, cost=None):
-        """One of our placements is on its way (or was just seen leaving): for
-        `play_window_s` from `t`, whole-elixir changes of the reading are ours."""
+        """Mark one of our placements: for `play_window_s` from `t`, whole-elixir
+        changes of the reading are ours."""
         self.window_until = max(self.window_until, float(t) + self.play_window_s)
 
-    # -- one frame / decision ---------------------------------------------------
     def update(self, t, digit=None, fill=None, mult=1.0):
-        """-> the estimate at time `t`. digit: the integer reading (None: not
-        read); fill: the fractional bar reading (None: not read / not used);
-        mult: the regeneration multiplier now (1, 2, 3)."""
+        """Return the estimate at time `t`.
+
+        digit: the integer reading (None: not read); fill: the fractional bar reading
+        (None: not used); mult: the regeneration multiplier now (1, 2, 3).
+        """
         t = float(t)
         r = self.rate * float(mult)
         dt = 0.0 if self.t is None else max(0.0, t - self.t)
@@ -198,21 +181,21 @@ class ElixirEstimator:
         self.n_fill += 1
 
 
-# ------------------------------------------------------------- the bar's fill ---
-# 549x976 reference frame (iPhone Mirroring / video). The bar is ten cells; the
-# filled ones are solid purple and the one being filled grows left to right in a
-# dimmer blue-purple, so the right end of that dim run is the fractional elixir.
-# Measured on runs/live/20261120-185026, 20261120-093139 and 20261122-213216:
-# solid end x = 149.5 + 37.917 n, one pixel = 0.026 elixir.
+# Bar fill, in the 549x976 reference frame. The bar is ten cells; the filled ones
+# are solid purple and the one being filled grows left to right in a dimmer
+# blue-purple, so the right end of that dim run is the fractional elixir.
+# Measured on recorded matches: solid end x = 149.5 + 37.917 n, one pixel = 0.026 elixir.
 _Y0, _Y1, _XA, _XB = 944, 953, 140, 530
 X_ZERO, PX_PER_ELIXIR = 149.5, 37.917
 NUMERAL_X = 176               # the HUD numeral hides the fill left of this column
 
 
 def bar_fill(im):
-    """-> (fractional elixir or None, why). im: BGR 549x976. None when the bar
-    cannot be read to a fraction: under the numeral (below about 0.7 elixir),
-    in the drain / tick-over animations, or with no bar on screen."""
+    """Return (fractional elixir or None, why) for a BGR 549x976 frame.
+
+    None when the bar cannot be read to a fraction: under the numeral (below about
+    0.7 elixir), during the drain and tick-over animations, or with no bar on screen.
+    """
     import numpy as np  # noqa: PLC0415
     if im is None or im.shape[0] < _Y1 or im.shape[1] < _XB:
         return None, "size"

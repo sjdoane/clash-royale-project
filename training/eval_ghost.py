@@ -1,21 +1,19 @@
 """Ghost evaluation: how strong and how human-like a policy is against real
 players' recorded matches.
 
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m training.eval_ghost \\
-        --weights remote_results/bc_hog26.pth --label bc --temp 0.5 --n 1000 --procs 10 \\
-        --out evals/ghost_bc_t0.5_20261121.json
+    CR_ENGINE=<engine tree> .venv/bin/python -m training.eval_ghost \\
+        --weights <ckpt.pth> --label <name> --temp 0.5 --n 1000 --procs 10 --out <file.json>
     ... --human-only                    # only the human reference rows
     ... --teacher-panel                 # also eval_panel's scripted-teacher panel
-    ... --teacher-only                  # only that panel (also runs on the gen-1 engine)
+    ... --teacher-only                  # only that panel
     ... --act-delay 3,6,1 --obs-noise default       # live-play conditions (off by default)
     ... --check-determinism 20          # play the first 20 matches twice, compare
 
-The panel: N matches against VALIDATION-split ghosts (training/ghost.py) whose
+The panel: N matches against validation-split ghosts (training/ghost.py) whose
 real opponent played our exact deck. The eligible ghosts are sorted by replay
 tag; match i plays ghost i mod G with seed `--seed + i`, so the same arguments
-give the same matches whatever --procs is. G is 424 for Hog 2.6, so a 1,000-
-match panel meets each ghost two or three times; standard errors are therefore
-also given clustered by ghost (`se_ghost`).
+give the same matches whatever --procs is. A large panel meets each ghost
+several times, so standard errors are also given clustered by ghost (`se_ghost`).
 
 The human reference is the player who really played those matches on our seat
 with our deck:
@@ -53,7 +51,7 @@ Metrics (per match, then averaged; `*` = pooled ratio over the panel):
   Hog tiles                share of Hog Rider plays on each of the reference's
                            most used tiles (x,y in our frame).
   first play               seconds from our first decision to our first play.
-  pushes*                  APPROXIMATE. A push = opponent troop plays within 5 s
+  pushes*                  approximate. A push = opponent troop plays within 5 s
                            of each other costing 4+ elixir in total; answered =
                            any play of ours from its first card to 10 s after its
                            last; reached = their non-spell tower damage rose
@@ -109,7 +107,6 @@ def _tile(p):
     return f"{int(np.floor(p['x']))},{int(np.floor(p['y']))}"
 
 
-# ------------------------------------------------------------------ metrics ---
 def match_metrics(log):
     """Behaviour of team 0 from a ghost.MatchLog. Raw counts, so a panel can pool."""
     from training import ghost as G
@@ -184,7 +181,7 @@ def match_metrics(log):
             m[f"trig_{key}"] += 1
             m[f"trig_{key}_3s"] += int(any(p["tick"] <= t <= p["tick"] + 30 for t in logs))
             m[f"trig_{key}_5s"] += int(any(p["tick"] <= t <= p["tick"] + 50 for t in logs))
-    # Tower health lost around a Goblin Barrel: the opponent's tower damage (ALL
+    # Tower health lost around a Goblin Barrel: the opponent's tower damage (all
     # sources: the engine does not attribute the Barrel's Goblins to a card) from
     # the Barrel's play to GB_WINDOW ticks later, overlapping windows merged.
     def dealt1(tick):
@@ -246,7 +243,6 @@ def _ghost_fields(stats):
             "ghost_played_share": stats.get("played", 0) / rec}
 
 
-# -------------------------------------------------------------------- panel ---
 def panel(store, n, seed=DEFAULT_SEED, split="val", faced="exact"):
     """The fixed job list: [{i, seed, m, side, tag}]. side = the ghost's."""
     codes = [int(c) for c in store.eligible(split, faced)]
@@ -441,7 +437,6 @@ def run(kind, cfg, jobs, procs):
     return rows
 
 
-# ------------------------------------------------------------------ summary ---
 def _mean(rows, key, cluster="tag"):
     v = np.array([float(r[key]) for r in rows if r.get(key) is not None], float)
     if not len(v):
@@ -659,7 +654,7 @@ def main():
     p.add_argument("--obs-noise-scale", default="")
     p.add_argument("--decision-ticks", type=int, default=0,
                    help="engine ticks per decision (default: the checkpoint's `decision_ticks`, "
-                        "else the env's 10); gen-2 standard is 5")
+                        "else the env's 10); NetV3 checkpoints use 5")
     p.add_argument("--when-temp", type=float, default=1.0,
                    help="NetV3 only: temperature of the WHEN logit (--temp tempers WHAT and WHERE)")
     p.add_argument("--when-bias", type=float, default=0.0, help="NetV3 only: added to the WHEN logit")
@@ -676,7 +671,7 @@ def main():
     p.add_argument("--no-human", action="store_true")
     p.add_argument("--teacher-panel", action="store_true", help="also eval_panel's teacher panel")
     p.add_argument("--teacher-only", action="store_true",
-                   help="only eval_panel's teacher panel (works on the gen-1 engine too)")
+                   help="only eval_panel's teacher panel (works on any engine)")
     p.add_argument("--n-rung", type=int, default=12)
     p.add_argument("--n-deck", type=int, default=12)
     p.add_argument("--check-determinism", type=int, default=0, metavar="K")

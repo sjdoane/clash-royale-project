@@ -4,7 +4,6 @@ import argparse
 import secrets
 import time
 from functools import lru_cache
-from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
 

@@ -2,27 +2,22 @@
 
     .venv/bin/python -m training.bc --run bc_hog26 --minutes 40 [--device cuda]
 
-What it trains (MicroRoyaleNet, the exact net PPO builds; same masks as PPO):
+Trains MicroRoyaleNet, the net PPO builds, with the same masks:
   * whole matches, in order, as truncated-BPTT chunks of `--bptt` rows; the LSTM
-    state is carried across chunks of the same match (detached), zeroed at the
-    match start -- the policy learns WHEN to play, not just what;
-  * card head: cross-entropy on decision rows (>1 legal arm under
-    net.affordability_mask), label smoothing `--smooth` spread over the LEGAL
-    arms only, no-op rows down-weighted by `--w-noop` (class balance) and the
-    bias shift log(1/w_noop) added back to the no-op logit at save time, so the
-    saved policy's P(play) is calibrated to the human rate (prior-shift
-    correction); both the raw and the corrected play rate are reported;
+    state is carried across chunks of a match (detached) and zeroed at its start;
+  * card head: cross-entropy on decision rows (>1 legal arm), label smoothing
+    spread over the legal arms only, no-op rows down-weighted by `--w-noop`; the
+    bias shift log(1/w_noop) is added back to the no-op logit at save time, so
+    the saved policy's P(play) matches the human rate;
   * placement head: teacher-forced on the human card, CE over the legal cells
-    (net.placement_mask) with `--cell-smooth` mass on the 8 legal neighbours;
-  * ability head (Hero Musketeer): CE on rows where the ability was ready;
-  * value head: MSE to the MC return of the minimal reward (training/reward.py)
-    on the human outcome -- a warm critic for PPO;
-  * `--lost-weight`: weight on rows of matches the 2.6 player lost (1 = plain
-    BC, <1 = win-weighted). Pick by validation (`--sweep-lost` runs both).
+    with `--cell-smooth` mass on the 8 legal neighbours;
+  * ability head: CE on rows where the ability was ready;
+  * value head: MSE to the discounted real outcome, a warm critic for PPO;
+  * `--lost-weight`: weight on rows of matches the player lost (1 = plain BC).
 
-Validation = meta.json's held-out replay tags (sha1(tag) % 20 == 0).
-Outputs: checkpoints/<run>.pth (bare state_dict, loads as CLASH_WEIGHTS),
-checkpoints/<run>.meta.json, runs/<run>/bc_metrics.jsonl, runs/<run>.log.
+Validation = the held-out replay tags (bcdata.is_val_tag).
+Outputs: checkpoints/<run>.pth (bare state_dict), checkpoints/<run>.meta.json,
+runs/<run>/bc_metrics.jsonl.
 """
 import argparse
 import json
@@ -43,9 +38,6 @@ REPO = C.REPO
 W = C.BOARD_W
 
 
-# ---------------------------------------------------------------------------
-# Forward pass + losses (also used by PPO's BC-auxiliary term)
-# ---------------------------------------------------------------------------
 def _neighbour_target(cell, legal):
     """(N, cells) soft target: 1 at `cell`, plus 8-neighbours, restricted to legal."""
     N, P = legal.shape
@@ -102,7 +94,6 @@ def bc_losses(net, b, out, smooth=0.05, cell_smooth=0.1, w_noop=1.0, lost_weight
     won = b["won"].reshape(-1)
     row_w = torch.where(won > 0.5, torch.ones_like(won), torch.full_like(won, lost_weight))
     st = {}
-    # ---- card head
     dec = decision.nonzero(as_tuple=True)[0]
     loss = torch.zeros((), device=card.device)
     if dec.numel():
@@ -117,7 +108,6 @@ def bc_losses(net, b, out, smooth=0.05, cell_smooth=0.1, w_noop=1.0, lost_weight
         loss = loss + loss_card
         st["loss_card"] = float(loss_card.detach())
         st["n_dec"] = int(dec.numel())
-    # ---- placement head
     if play_rows.numel():
         pl = out["place_logits"][play_rows]
         legal = torch.isfinite(pl)
@@ -140,7 +130,6 @@ def bc_losses(net, b, out, smooth=0.05, cell_smooth=0.1, w_noop=1.0, lost_weight
             loss_place = (ce * rows_w).sum() / rows_w.sum().clamp(min=1e-6)
             loss = loss + loss_place
             st["loss_place"] = float(loss_place.detach())
-    # ---- ability head
     if "ability_logits" in out:
         ready = (b["ability_ready"].reshape(-1) > 0) & out["valid"]
         r = ready.nonzero(as_tuple=True)[0]
@@ -153,7 +142,6 @@ def bc_losses(net, b, out, smooth=0.05, cell_smooth=0.1, w_noop=1.0, lost_weight
             loss_ab = (ce * wa).sum() / wa.sum()
             loss = loss + ability_coef * loss_ab
             st["loss_ability"] = float(loss_ab.detach())
-    # ---- value head
     v = out["valid"]
     if v.any():
         loss_v = F.mse_loss(out["values"][v], b["returns"].reshape(-1)[v])
@@ -192,9 +180,6 @@ def zero_hidden(net, B, device):
     return (h, h.clone())
 
 
-# ---------------------------------------------------------------------------
-# Evaluation
-# ---------------------------------------------------------------------------
 @torch.no_grad()
 def evaluate(net, episodes, device, obs_dim, B=64, L=50, modal=None, noop_shift=0.0,
              max_eps=None, loss_kw=None):
@@ -308,9 +293,6 @@ def modal_cells(episodes, net, device, obs_dim, max_eps=2000):
     return {c: k.most_common(1)[0][0] for c, k in cnt.items()}
 
 
-# ---------------------------------------------------------------------------
-# Training
-# ---------------------------------------------------------------------------
 def card_noop_shift(w_noop):
     return float(-math.log(w_noop)) if w_noop < 1 else 0.0
 

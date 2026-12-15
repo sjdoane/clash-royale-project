@@ -1,26 +1,22 @@
-"""Imitation launcher with the delay-model fixes (imit_timing agent, 2026-11-26). Wraps
-training/fix/bc_pocket_launch.py (pocket switches unchanged) and patches, in this process only:
+"""Imitation launcher with the play-delay fixes. Wraps training/fix/bc_pocket_launch.py and patches,
+in this process only:
 
-  CR_IMIT_INFLIGHT=1  the in-flight view, the same rule as the sim (training/reward.py RewardEnv.inflight_obs) and
-                      the live driver (PLAYS.owed): for every play that gets a positive WHEN label at grid row j
-                      (decision) and lands at tick tau, the grid rows strictly after j and strictly before tau show
-                      it in flight: its cost off the elixir scalar (obs[S] -= cost/10, floor 0) and its hand slot's
-                      cost zeroed (obs[S+1+slot] = 0, which the affordability mask reads as blocked). Label
-                      feasibility (card in hand, not in flight, elixir >= cost) is checked on that view.
-                      Applied AFTER the observation noise (live: the bar is read, then owed costs come off).
+  CR_IMIT_INFLIGHT=1  the in-flight view, the same rule as the sim (RewardEnv.inflight_obs) and the live
+                      driver: a play with a positive WHEN label at grid row j that lands at tick tau shows as in
+                      flight on the grid rows strictly between j and tau: its cost comes off the elixir scalar
+                      (floor 0) and its hand slot's cost is zeroed (the affordability mask reads that as blocked).
+                      Label feasibility (card in hand, not in flight, elixir >= cost) is checked on that view.
+                      Applied after the observation noise, as live reads the bar and then subtracts owed costs.
   CR_IMIT_BADKEEP=1   a "bad" play (BAD_PLAY flags: tile moved, top-up, forced hand, cooldown, refused) keeps its
-                      WHEN positive and its slot when the card is in hand and affordable (in-flight view) at the row;
-                      the tile is set to -1, so WHAT and WHERE are not trained on it (bc_train._what_rows needs
-                      tile >= 0). Before: one row -1, no positive at all.
-  CR_IMIT_AFFORD=1    projected affordability (runs/imit_timing_1126/AFFORD_RULE.txt): label feasibility and the
-                      training mask use  cost <= P,  P = min(E_view + G, 10) if E_view > 0 else 0,
-                      G = (1/28) * MULT * 13 ticks, MULT = obs[EXTRA+9] * 3 (= engine schedule at the row tick).
-                      E_view is the elixir after the in-flight view (needs CR_IMIT_INFLIGHT=1 for the same rule as
-                      the runtimes). net.affordability_mask is patched in THIS process only.
-  CR_IMIT_POSTDIV_W=w (optional, 0 < w <= 1) not implemented here.
+                      WHEN positive and its slot when the card is in hand and affordable at the row; the tile is
+                      set to -1, so WHAT and WHERE are not trained on it.
+  CR_IMIT_AFFORD=1    projected affordability: label feasibility and the training mask use cost <= P,
+                      P = min(E_view + G, 10) if E_view > 0 else 0, G = (1/28) * MULT * 13 ticks,
+                      MULT = obs[EXTRA+9] * 3. E_view is the elixir after the in-flight view (use with
+                      CR_IMIT_INFLIGHT=1). net.affordability_mask is patched in this process only.
 
-With neither set this is bc_pocket_launch.py unchanged. Writes runs/bc3/NAME/imit_fix.json.
-Spawn children import this file as __mp_main__: everything runs under the __main__ guard."""
+With none set this is bc_pocket_launch.py unchanged. Writes runs/bc3/NAME/imit_fix.json.
+Spawn children import this file as __mp_main__, so everything runs under the main guard."""
 import os
 import runpy
 import sys
@@ -29,11 +25,11 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 FIX = os.path.join(REPO, "training", "fix")
 
 
-AFF_REGEN, AFF_DMIN = 1.0 / 28.0, 13      # gen2_j GameManager::ELIXIR_REGEN_RATE = 1/28 per tick
+AFF_REGEN, AFF_DMIN = 1.0 / 28.0, 13      # engine ELIXIR_REGEN_RATE = 1/28 elixir per tick; lead in ticks
 
 
 def afford_P(e_view, mult):
-    """AFFORD_RULE.txt section 1 (scalar)."""
+    """Projected elixir P at the landing (scalar)."""
     return min(e_view + AFF_REGEN * mult * AFF_DMIN, 10.0) if e_view > 0 else 0.0
 
 
@@ -146,7 +142,7 @@ def build_targets_fixed(rows, eps, lead, interval, cost, stats=None, inflight=Tr
                     if len(ss):
                         bits[q] |= np.int8(1 << int(ss[0]))
             T["if_sl"][r0 + grid] = bits
-        if len(plays):                               # the next play at or after each row (unchanged)
+        if len(plays):                               # the next play at or after each row
             pos = np.searchsorted(plays, np.arange(nr), side="left")
             has = pos < len(plays)
             up = plays[np.minimum(pos, len(plays) - 1)]
@@ -157,7 +153,7 @@ def build_targets_fixed(rows, eps, lead, interval, cost, stats=None, inflight=Tr
             T["u_slot"][sl] = np.where(ok, u_slot, -1)
             T["u_tile"][sl] = np.where(ok, tile_a[r0 + up], -1)
 
-        rdy = rdy_a[sl]                              # abilities (unchanged)
+        rdy = rdy_a[sl]                              # abilities
         ab = np.full((nr, 2), -1, np.int8)
         for b in (0, 1):
             ready = ((rdy >> b) & 1) != 0
@@ -180,7 +176,7 @@ def build_targets_fixed(rows, eps, lead, interval, cost, stats=None, inflight=Tr
 
 
 def apply_inflight(batch):
-    """obs in-flight view from t_if_de / t_if_sl (then removed from the batch)."""
+    """Apply the in-flight view from t_if_de (tenths of elixir) / t_if_sl (slot bits), then drop both keys."""
     import torch
     from training import common as C
     de = batch.pop("t_if_de", None)
@@ -200,7 +196,7 @@ def apply_inflight(batch):
 
 
 def afford_mask(self, obs):
-    """net.affordability_mask with the AFFORD_RULE.txt P rule (same shape and no-op column)."""
+    """net.affordability_mask with the projected rule P (same shape and no-op column)."""
     import torch
     from training import common as C
     sc = obs[:, self.spatial_size:]

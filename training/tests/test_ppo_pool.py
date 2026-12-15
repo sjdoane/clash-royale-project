@@ -1,13 +1,13 @@
-"""The gen-2 PPO trainer (training/ppo_pool.py): the per-decision constants keep
+"""The PPO trainer (training/ppo_pool.py): the per-decision constants keep
 their meaning in game seconds, the KL-to-clone term is zero at the start and
 positive once the policy moves, the factorised log-probability the update
 recomputes is the one the rollout stored, snapshots reach the workers' pool,
 and a resumed run makes the same next update.
 
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m pytest training/tests/test_ppo_pool.py -q
+    scripts/sim_env.sh .venv/bin/python -m pytest training/tests/test_ppo_pool.py -q
 
 The trainer tests need the ghost cache (data/ghost/v1), the stand-in clone
-(runs/bc3/p_L0_H10/last.pth), the pilot dataset (data/bc2/pilot) and the gen-1
+(runs/bc3/p_L0_H10/last.pth), the pilot dataset (data/bc2/pilot) and the older-network
 league checkpoint the default pool names; they are skipped without them.
 """
 import copy
@@ -69,11 +69,10 @@ def _cycle(tr):
     return stats
 
 
-# ------------------------------------------------------------ constants ---
 def test_constants_keep_their_meaning_in_seconds(PP):
     ten = PP.convert_constants(10)
     assert ten["gamma"] == pytest.approx(0.999) and ten["gae_lambda"] == pytest.approx(0.9)
-    assert (ten["update_timestep"], ten["bptt_chunk"]) == (500, 50)        # gen 1's own values
+    assert (ten["update_timestep"], ten["bptt_chunk"]) == (500, 50)        # the engine trainer's values
     five = PP.convert_constants(5)
     assert (five["update_timestep"], five["bptt_chunk"]) == (1000, 100)
     assert five["rollout_seconds"] == ten["rollout_seconds"] == 500.0
@@ -97,7 +96,6 @@ def test_constants_keep_their_meaning_in_seconds(PP):
     assert PP.per_minute(12, 600, 10) == pytest.approx(1.2)
 
 
-# ----------------------------------------------------- factorised KL ---
 def _composed(PP, n=64, hand=4, seed=0, shift=0.0):
     g = torch.Generator().manual_seed(seed)
     when = torch.randn(n, generator=g) - 1.0 + shift
@@ -132,15 +130,14 @@ def test_kl_heads_zero_then_positive_and_adds_up(PP):
     assert torch.allclose(pp, pp2)
 
 
-# ------------------------------------------------------- pool plumbing ---
 def test_self_entries_weights(PP):
     assert PP.self_entries("/r/latest.pth") == [{"path": "/r/latest.pth", "weight": 1.0, "name": "latest"}]
     older = [{"path": f"/r/snapshots/ep{i:07d}.pth", "name": f"snap_ep{i}"} for i in range(1, 21)]
-    seeds = [{"path": "/x/gen1.pth", "name": "gen1_league", "weight": 9.0}]
+    seeds = [{"path": "/x/league.pth", "name": "league", "weight": 9.0}]
     e = PP.self_entries("/r/latest.pth", older, latest_share=0.5, max_older=8, seeds=seeds)
     assert e[0] == {"path": "/r/latest.pth", "weight": 0.5, "name": "latest"}
     assert sum(x["weight"] for x in e) == pytest.approx(1.0)
-    assert len(e) == 1 + 1 + 8 and e[1]["name"] == "gen1_league"
+    assert len(e) == 1 + 1 + 8 and e[1]["name"] == "league"
     assert len({round(x["weight"], 9) for x in e[1:]}) == 1          # uniform over the older ones
     names = [x["name"] for x in e[2:]]
     assert names[0] == "snap_ep1" and names[-1] == "snap_ep20" and len(set(names)) == 8
@@ -180,7 +177,6 @@ def test_guard_reasons(PP):
     assert len(PP.guard_reasons(0.5, {"Fireball": 0.1}, 0.2)) == 3
 
 
-# -------------------------------------------------------------- trainer ---
 @needs_data
 def test_rollout_logprob_kl_and_warmup(PP, tmp_path):
     tr = _trainer(PP, tmp_path / "a")
@@ -191,7 +187,7 @@ def test_rollout_logprob_kl_and_warmup(PP, tmp_path):
         assert tr.cfg.update_timestep == 48 and tr.cfg.gamma == pytest.approx(0.999 ** 0.5)
         assert tr.pool["weights"]["clone"] == 0.0 and "moved to ghost" in tr.pool_note
 
-        # -- the stored log-probability is the factorised one -------------------
+        # the stored log-probability is the factorised one
         tr.collect_rollout()
         batch = tr.buffer.stack()
         T, N = batch["card_actions"].shape
@@ -218,14 +214,14 @@ def test_rollout_logprob_kl_and_warmup(PP, tmp_path):
         expect_wait = lwait - torch.log(n_cells)
         assert torch.allclose(batch["logprobs"][wait], expect_wait[wait], atol=2e-4)
 
-        # -- KL to the clone: zero at the start ---------------------------------
+        # KL to the clone: zero at the start
         diag, ratios = tr.diagnose(batch)
         assert all(abs(v) < 1e-6 for v in diag["kl_pre"].values()), diag["kl_pre"]
         assert diag["play_ratio"] == pytest.approx(1.0, abs=1e-5)
         assert all(abs(r - 1.0) < 1e-4 for r in ratios.values())
         assert sum(c["plays"] for c in diag["cards"].values()) == diag["sampled_plays"]
 
-        # -- critic warm-up: the engine's recomputation agrees, the policy does not move
+        # critic warm-up: the engine's recomputation agrees, the policy does not move
         before = copy.deepcopy(net.state_dict())
         stats = tr.run_update()
         rec = tr._rec
@@ -240,7 +236,7 @@ def test_rollout_logprob_kl_and_warmup(PP, tmp_path):
         tr.buffer.clear()
         tr.periodic(stats)
 
-        # -- first policy update: starts at KL 0, ends away from the clone -------
+        # first policy update: starts at KL 0, ends away from the clone
         stats = _cycle(tr)
         rec = tr._rec
         assert not rec["warmup"] and abs(rec["kl_first"]) < 1e-6
@@ -250,7 +246,7 @@ def test_rollout_logprob_kl_and_warmup(PP, tmp_path):
         assert all(math.isfinite(rec[k]) for k in ("actor_loss", "critic_loss", "plays_per_min"))
         assert rec["guard"]["ppm_ratio"] is not None and rec["plays_per_min_clone_baseline"] > 0
 
-        # -- positive after a perturbation, in every head, in the update's own term
+        # positive after a perturbation, in every head, in the update's own term
         with torch.no_grad():
             for name, p in net.named_parameters():
                 if not name.startswith("value_head"):
@@ -280,7 +276,7 @@ def test_snapshot_reaches_the_pool_and_checkpoints_load(PP, tmp_path):
                   json.dumps({"weights": {"ghost": 0, "teacher": 0, "self": 1.0}}))
     try:
         first = tr.envs.call("get_pool")[0]["self"]["ckpts"]
-        assert [e["name"] for e in first] == ["latest", "gen1_league"]
+        assert [e["name"] for e in first] == ["latest", "final"]
         assert [e["weight"] for e in first] == [0.5, 0.5]
         tr.episodes_completed = 7
         path = tr.take_snapshot()
@@ -288,7 +284,7 @@ def test_snapshot_reaches_the_pool_and_checkpoints_load(PP, tmp_path):
         tr.save_checkpoint()
         for pool in tr.envs.call("get_pool"):                       # every worker has the new entry
             entries = {e["name"]: e for e in pool["self"]["ckpts"]}
-            assert set(entries) == {"latest", "gen1_league", "snap_ep7"}
+            assert set(entries) == {"latest", "final", "snap_ep7"}
             assert entries["latest"]["weight"] == 0.5 and entries["latest"]["path"] == tr.latest_path
             assert entries["snap_ep7"]["weight"] == 0.25 and entries["snap_ep7"]["path"] == path
         # ... and plays it: the pool takes effect at the next reset
@@ -355,7 +351,7 @@ def test_kl_heads_ignores_rows_where_only_one_side_can_play(PP):
     """With --sim2real-anchor-clean the clone's legality comes from the true
     values and the learner's from its readings: a row where one of them is a
     forced wait must add nothing to WHEN or WHAT, in either direction, and must
-    not send a gradient (2026-11-22: such rows gave a WHEN KL of 1e24)."""
+    not send a gradient (unmasked, such rows give a WHEN KL near 1e24)."""
     lp, legal = _composed(PP)
     lq, _ = _composed(PP, seed=1, shift=0.3)
     forced = lq.clone()
@@ -378,9 +374,9 @@ def test_when_ref_exempts_decisions_at_a_full_bar(PP):
     obs = torch.zeros(4, 2, C2.SPATIAL_SIZE + 4)
     for i, e in enumerate((1.0, 0.95, 0.9, 0.3)):
         obs[i, :, C2.SPATIAL_SIZE] = e
-    off = types.SimpleNamespace(args=types.SimpleNamespace(anchor_free_elixir=None))
+    off = types.SimpleNamespace(args=types.SimpleNamespace(anchor_free_elixir=None, anchor_free_behind=None))
     assert PP.PoolTrainer.when_ref(off, obs) is None
-    on = types.SimpleNamespace(args=types.SimpleNamespace(anchor_free_elixir=9.5))
+    on = types.SimpleNamespace(args=types.SimpleNamespace(anchor_free_elixir=9.5, anchor_free_behind=None))
     w = PP.PoolTrainer.when_ref(on, obs)
     assert w.shape == (4, 2)
     assert w[:, 0].tolist() == [0.0, 0.0, 1.0, 1.0]

@@ -24,9 +24,6 @@ SPEC = dict(gamma=0.999, w_tower=1.0, k=0.0, leak_worst=0.2, draw=0.0)
 SK, MUSK, HOG, BARB = 24, 6, 15, 8          # Skeletons, Musketeer, Hog Rider, Barbarians
 
 
-# ---------------------------------------------------------------------------
-# helpers
-# ---------------------------------------------------------------------------
 def _state(units=()):
     return GameState(units=tuple(units), my_elixir=5.0, my_hand=tuple(C.deck_ids()[:4]),
                      seconds_elapsed=1.0, phase=Phase.SINGLE,
@@ -107,9 +104,6 @@ def _run(model, rows, dt=10):
     return np.array([model.reset(r) if i == 0 else model.apply(r, dt) for i, r in enumerate(rows)])
 
 
-# ---------------------------------------------------------------------------
-# config and card facts
-# ---------------------------------------------------------------------------
 def test_default_json_is_the_dataclass_defaults():
     with open(N.DEFAULT_JSON) as f:
         assert json.load(f) == dataclasses.asdict(N.ObsNoiseConfig())
@@ -155,9 +149,6 @@ def test_forms_and_lookalikes_come_from_the_engine():
                    for o in alts)
 
 
-# ---------------------------------------------------------------------------
-# scale = 0 and the foundations of the rendering
-# ---------------------------------------------------------------------------
 def test_scale_zero_is_bit_identical(episode):
     model = N.ObsNoise(_cfg(scale=0.0), seed=1)
     for i, row in enumerate(episode):
@@ -197,9 +188,6 @@ def test_only_unit_cells_change(episode):
     assert out.min() >= -1.0 and out.max() <= 1.0
 
 
-# ---------------------------------------------------------------------------
-# the noised observation IS perception_encoder.encode of the noised unit list
-# ---------------------------------------------------------------------------
 def _assert_encoder_equal(model, noised):
     """Every non-tower cell of the noised observation equals what
     perception_encoder.encode writes for model.units(). Cells holding a unit no
@@ -283,9 +271,6 @@ def test_hp_as_live_writes_full_card_hp(episode):
     assert damaged > 50, "the simulator shows damaged troops; live never does"
 
 
-# ---------------------------------------------------------------------------
-# rates
-# ---------------------------------------------------------------------------
 def _close(got, want, tol):
     assert abs(got - want) <= tol, (got, want, tol)
 
@@ -415,7 +400,7 @@ def test_ghost_rates_and_duration():
 
 
 def test_first_seen_delay_is_off_by_default():
-    """[] draws nothing: the same seed gives the same episode as before the field existed,
+    """An empty list draws nothing: a seed gives the same episode as with no delay field,
     and a new unit is reported on the step it appears."""
     assert N.ObsNoiseConfig().first_seen_delay_frames == []
     assert N.load_config(True).first_seen_delay_frames == []
@@ -510,9 +495,6 @@ def test_position_error_distribution():
     _close(m.stats["pos_same_tile"] / m.stats["pos_n"], 0.63, 0.03)  # measured: ~63% same tile
 
 
-# ---------------------------------------------------------------------------
-# persistence per unit
-# ---------------------------------------------------------------------------
 def test_side_and_card_errors_last_for_the_units_life():
     cfg = N.load_config({"wrong_side": 0.2, "wrong_side_lifelong": 1.0, "wrong_card_lookalike": 0.2,
                          "wrong_card_lifelong": 1.0, "miss_isolated": 0.0,
@@ -602,9 +584,6 @@ def test_units_keep_identity_while_moving():
     assert m.stats["births"] == 4 and m.stats["deaths"] == 0
 
 
-# ---------------------------------------------------------------------------
-# determinism
-# ---------------------------------------------------------------------------
 def test_deterministic_under_a_seed(episode):
     cfg = N.load_config(True)
     a = _run(N.ObsNoise(cfg, seed=21), episode)
@@ -630,9 +609,6 @@ def test_scale_range_is_redrawn_per_episode(episode):
     assert len(scales) == 20
 
 
-# ---------------------------------------------------------------------------
-# env wiring
-# ---------------------------------------------------------------------------
 def test_env_default_is_off():
     env = _env()
     assert env._noise is None
@@ -707,11 +683,9 @@ def test_league_env_keeps_the_opponents_observation_clean():
     assert differ > 0.3 * steps
 
 
-# ---------------------------------------------------------------------------
-# The observation v2 tail: the reader of 2026-11-22 (preset "reader2": a thrown
-# spell's landing estimate while it is in the air, the new troop-play rates).
-# The default reader's tests are in test_obs_v2.py.
-# ---------------------------------------------------------------------------
+# The observation v2 tail under the "reader2" preset: a thrown spell's landing
+# estimate while it is in the air, and its own troop-play rates. The default
+# reader's tests are in test_obs_v2.py.
 from training import obs_v2 as V  # noqa: E402
 
 BK = V.book(C.E)
@@ -784,8 +758,8 @@ def test_reader2_without_error_shows_the_true_target_after_the_known_delay():
             assert air[0, 1] == pytest.approx(V.card_code(gb)) and air[0, 4] == pytest.approx((12.9 - now) / 4.0, abs=1e-5)
         else:
             assert not air.any()
-    # a play the engine gave no impact time (gen 1) keeps the old rule; so does a throw that
-    # lands before its side would be known (the sprite is gone)
+    # a play with no impact time (older engine) shows its tile only after the thrown-tile delay;
+    # so does a throw that lands before its side would be known (the sprite is gone)
     for p in (V.Play(1, gb, 3, 6, 30.0), V.Play(1, gb, 9, 29, 30.0, 30.3)):
         fresh = N.TailNoise(noise.cfg, seed=0, bk=BK)
         assert [(q.x, q.impact_t) for q in fresh.view([p], 31.0, 0)] == [(None, None)]
@@ -813,7 +787,7 @@ def test_reader2_target_delay_error_and_failure_rate(name, x, y, flight_s):
         if "known" not in f:
             never += 1
             v = noise.view([p], 10.0 + flight_s - 0.05, 0)
-            assert len(v) == 1 and v[0].x is None and v[0].impact_t is None      # as before: nothing in the air
+            assert len(v) == 1 and v[0].x is None and v[0].impact_t is None      # nothing in the air
             assert noise.view([p], 14.1, 0)[0].x == x                             # tile after 4 s
             continue
         first = max(f["known"], f["seen"])
@@ -851,8 +825,8 @@ def test_reader2_target_delay_error_and_failure_rate(name, x, y, flight_s):
         assert e[:, 2].std() == pytest.approx(st, rel=0.15)
         assert abs(e[:, 0].mean()) < 0.1 and abs(e[:, 2].mean()) < 0.02
     if name == "Goblin Barrel":
-        # the brief's target: the side is in the observation within 0.6 s of the throw, >= 95 % of
-        # the throws that get an estimate at all
+        # the side is in the observation within 0.6 s of the throw for >= 95 % of the throws
+        # that get an estimate at all
         assert (np.asarray(shown_at) <= 0.6).mean() >= 0.95
         a, b = np.asarray(err[0.5]), np.asarray(err[1.0])
         assert np.abs(b[:, 0]).mean() < np.abs(a[:, 0]).mean()        # the estimate converges
@@ -866,7 +840,7 @@ def test_reader2_error_is_one_draw_per_throw():
     assert "known" in f
     a = [(q.x, q.y, q.impact_t) for q in (noise.view([p], 11.5, 0)[0] for _ in range(3))]
     assert a[0] == a[1] == a[2]
-    # the default reader draws nothing for a spell's flight: its stream is what it was
+    # the default reader draws nothing for a spell's flight
     d1 = N.TailNoise(N.load_tail_config(True), seed=11, bk=BK)
     d1.view([p], 11.5, 0)
     assert "known" not in next(iter(d1.fate.values())) and d1.stats["flights"] == 0
@@ -890,7 +864,7 @@ def test_reader2_troop_rates():
     assert s["tile_shift"] / found == pytest.approx(0.02, abs=0.01)
     assert s["time_shift"] / found == pytest.approx(0.02, abs=0.01)
     assert 60.0 * s["spurious"] / s["seconds"] == pytest.approx(1.05, abs=0.15)
-    # a second card on a running stopwatch: found two times in three now (was one in four)
+    # a second card on a running stopwatch: the default reader finds it one time in four, reader2 two in three
     second = {}
     for label, spec in (("old", True), ("new", "reader2")):
         c = N.load_tail_config(spec)
@@ -913,7 +887,7 @@ def _tail_rows(plays, seconds, step=0.5):
     return np.array(rows), times
 
 
-@pytest.mark.skipif(not GEN2, reason="needs the gen-2 engine (spell flight)")
+@pytest.mark.skipif(not GEN2, reason="needs the current engine (spell flight)")
 def test_noise_tail_rows_follows_reader2():
     gb, fb, log = _card("Goblin Barrel"), _card("Fireball"), _card("The Log")
 
@@ -969,7 +943,7 @@ def _fates(spec, seed, plays):
     return noise.fate
 
 
-@pytest.mark.skipif(not GEN2, reason="needs the gen-2 engine (spell flight)")
+@pytest.mark.skipif(not GEN2, reason="needs the current engine (spell flight)")
 def test_env_with_reader2_shows_spells_in_the_air_and_matches_noise_tail_rows():
     def episode(extra, seed=5, n=150):
         cfg = {"opponent": "teacher", "teacher_stage": 3, "reward_spec": dict(SPEC), "scenario_seed": seed,

@@ -1,26 +1,20 @@
-"""Launch training.bc_train with the pocket fix, without editing training/. DEFAULT OFF per switch.
+"""Launch training.bc_train with the pocket fix. Every switch is off by default.
 
-  CR_POCKET_MASK=1      install pocket_mask (WHERE mask opens the dead lane's pocket; read from obs)
-  CR_POCKET_TABLE=      engine (default) | verified (runs/pocket_1126/verify/LEGAL_CELLS.json rule; the
-                        coordinator's choice for the rebuilt anchor/clone and the restart)
-  CR_POCKET_OVERLAY=1   hog_g2 only: BCDataset.open applies the label overlay (data/overlay/*.npz)
-  CR_POCKET_REBUILT=1   the data root was rebuilt with pocket labels (DATA_SPEC.txt): mask on, no overlay
+  CR_POCKET_MASK=1      install pocket_mask (the WHERE mask opens the dead lane's pocket, read from obs)
+  CR_POCKET_TABLE=      engine (default) | verified (the verified legal-cell table)
+  CR_POCKET_OVERLAY=1   BCDataset.open applies the label overlay (data/overlay/*.npz)
+  CR_POCKET_REBUILT=1   the data root was rebuilt with pocket labels: mask on, no overlay
   CR_POCKET_WHERE_AT_LANDING=1
-                        WHERE mask of a label row uses the tower state at the play's LANDING (implied by the
-                        label: a troop label on rows 16-22 means that half's princess was dead when it landed)
-                        OR-ed with the decision row's state. For the L0 clone only (no delay: it lands within
-                        the same 5-tick grid step), recovering the rows where the guard kills the sim tower at
-                        the human's play tick, after the grid row (reviewer: 13.4 % at L0). The coordinator's
-                        decision-time rule stays for the lead-13 anchor (leave this off there).
+                        the WHERE mask of a label row uses the tower state at the play's landing (a troop
+                        label on rows 16-22 means that half's Princess was dead when it landed) OR-ed with the
+                        decision row's state. For a clone with no play delay only; leave it off with a lead.
 
-The mask needs pocket labels (overlay or rebuilt root): an overlay label under the old mask is -inf and
-is dropped by the isfinite filter (bc_train.py:444); the mask without the labels teaches "never the pocket".
+The mask needs pocket labels (overlay or rebuilt root): an overlay label under the old mask is -inf and is
+dropped by the isfinite filter, and the mask without the labels teaches "never the pocket".
 
-With every switch unset this is exactly `python -m training.bc_train ARGS` (runpy, nothing patched).
-With a switch set, training.bc_train is imported as a module, patched, and its main() called.
-Spawn children (bc_train's noise pool) import this file as __mp_main__: everything runs under the
-__main__ guard. Children get the mask only through the site hook (PYTHONPATH=training/fix/site);
-they handle spells only, so it does not matter there.
+With every switch unset this is exactly `python -m training.bc_train ARGS`. Spawn children (bc_train's noise
+pool) import this file as __mp_main__, so everything runs under the main guard; they get the mask only
+through the site hook (PYTHONPATH=training/fix/site) and handle spells only.
 
 Usage: .venv/bin/python training/fix/bc_pocket_launch.py --data ... --name ... (bc_train args)"""
 import os
@@ -88,7 +82,7 @@ def main():
         B.forward_losses = forward_losses
     print(f"bc_pocket_launch: mask {mask_on} table {P.TABLE}, overlay {overlay_on}, rebuilt {rebuilt}, "
           f"where_at_landing {landing}", flush=True)
-    # sidecar for the restart's guard (run_g2_pocket_fresh.sh refuses a net trained without it)
+    # sidecar: the PPO launch refuses a net trained without it
     import json
     import time
     argv = sys.argv[1:]

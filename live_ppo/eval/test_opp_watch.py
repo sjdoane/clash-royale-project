@@ -1,20 +1,14 @@
-"""live_ppo/opp_watch.OppWatches: a second card dropped on a running stopwatch.
+"""Tests for live_ppo/opp_watch.OppWatches, including a second card dropped on a running stopwatch.
 
-    .venv/bin/python -m pytest -q live_ppo/eval/test_opp_watch.py
+When a card lands on a tile whose deploy stopwatch is still running, the watch face goes
+back to white and fills again. The restart rule (restart=True, the default) counts that
+as a new play.
 
-In live match 2 (runs/live/20261120-185026) all five opponent troop plays the
-reader missed were a 2nd / 3rd card on a tile whose deploy stopwatch was still
-running: the watch's face goes back to white and fills again, and the reader
-took it for the same watch. The restart rule (OppWatches(restart=True), the
-default) makes it a new play.
+  fixture_watches_live_20261120-185026.json   opp_watch.watches() on every frame of one
+                                              recorded match that shows a stopwatch
+  labels_opp_plays_live_20261120-185026.json  by-eye opponent plays of that match
 
-  fixture_watches_live_20261120-185026.json   opp_watch.watches() on every frame of
-                                              that match that shows a stopwatch
-  labels_opp_plays_live_20261120-185026.json  the by-eye plays (30 troops / buildings)
-
-The numbers here are the stopwatch reader alone; the fused reader (stopwatch +
-bodies + evidence rules) is live_ppo/eval/tail_replay.py: 5 troop plays missed
-before, 2 after, 3 false plays before and after.
+These tests cover the stopwatch reader alone; the fused reader is scored by tail_replay.py.
 """
 from __future__ import annotations
 
@@ -33,11 +27,10 @@ RUN = "20261120-185026"
 FIX = json.loads((EVAL / f"fixture_watches_live_{RUN}.json").read_text())
 TROOPS = [p for p in json.loads((EVAL / f"labels_opp_plays_live_{RUN}.json").read_text())["plays"]
           if p["cat"] != "spell"]
-DT = 1.0 / 11.0                 # the live frame period
+DT = 1.0 / 11.0                 # live frame period (s)
 XY = (300, 400)
 
 
-# ------------------------------------------------------------------ helpers
 def sight(col, white=None, side=1, xy=XY):
     """One watches() tuple: a face `col` red (side 1) / blue (side 0), the rest white."""
     white = round(1.0 - col, 2) if white is None else white
@@ -68,7 +61,7 @@ def replay(restart):
 
 
 def score(ev, tol=0.35):
-    """(labelled plays with an event within tol s, the missed plays' times, events left over)."""
+    """Return (labelled plays with an event within tol s, missed plays' times, unmatched events)."""
     used, missed = set(), []
     for p in TROOPS:
         c = [i for i, e in enumerate(ev) if i not in used and abs(e.t - p["t"]) <= tol]
@@ -79,7 +72,6 @@ def score(ev, tol=0.35):
     return len(used), missed, len(ev) - len(used)
 
 
-# ------------------------------------------------------------------ synthetic
 def test_one_watch_is_one_play_dated_to_its_first_sighting():
     ev = run(fill(10.0))
     assert len(ev) == 1 and ev[0].t == pytest.approx(10.0) and not ev[0].stacked
@@ -92,7 +84,7 @@ def test_a_watch_that_goes_white_and_fills_again_is_a_second_play():
     ev = run(frames)
     assert [round(e.t, 3) for e in ev] == [10.0, t1]
     assert [e.stacked for e in ev] == [False, True]
-    assert len(run(frames, restart=False)) == 1                    # the reader as before
+    assert len(run(frames, restart=False)) == 1                    # without the restart rule
 
 
 def test_a_third_card_on_the_tile_is_a_third_play():
@@ -123,7 +115,7 @@ def test_their_card_on_our_running_watch_is_their_play():
     frames.update(fill(t1, n=8))                                   # restarts and fills red
     ev = run(frames)
     assert len(ev) == 1 and ev[0].t == pytest.approx(t1) and ev[0].stacked
-    # before: nothing, or (once red sightings outnumber blue) a play dated to OUR card
+    # without the restart rule: nothing, or a play dated to our card
     assert all(e.t == pytest.approx(10.0) for e in run(frames, restart=False))
 
 
@@ -159,31 +151,29 @@ def test_two_watches_on_different_tiles_do_not_restart_each_other():
 
 
 def test_restart_thresholds_are_the_measured_ones():
-    """Match 2: true restarts fall to 0.00-0.31 of the highest colour share; the largest
-    fall on a watch that did not restart was to 0.69 (white >= 0.45), both live runs."""
+    """RESTART_RATIO lies between the measured true restarts (<= 0.31 of the peak colour
+    share) and the deepest dip of a watch that did not restart (0.69)."""
     w = W.OppWatches()
     assert 0.31 < w.RESTART_RATIO < 0.69
     assert w._restarts(0.6, 0.6 * 0.31, 0.6) and not w._restarts(0.6, 0.6 * 0.69, 0.6)
     assert not W.OppWatches(restart=False)._restarts(0.6, 0.0, 1.0)
 
 
-# ------------------------------------------------------------------ live match 2
 def test_match2_stacked_plays():
-    """30 labelled troop / building plays. Stopwatch reader before: 22 dated within
-    0.35 s (8 missed or dated to the first card of the stack); with the restart rule 28.
-    Still missed: 112.87 (no restart visible) and 136.10 (0.19 s after the card before)."""
+    """The restart rule finds stacked plays on the recorded match without adding false events.
+
+    The two remaining misses show no visible restart or follow the previous card within 0.2 s."""
     found0, _missed0, extra0 = score(replay(False))
     found1, missed1, extra1 = score(replay(True))
     assert len(TROOPS) == 30
     assert (found0, extra0) == (22, 6)
     assert found1 == 28 and [round(t, 2) for t in missed1] == [112.87, 136.1]
-    assert extra1 == 3                                             # no more than before
+    assert extra1 == 3                                             # no more than without the rule
 
 
 def test_match2_restart_loses_no_play_the_reader_had():
-    """Every labelled play the old reader dated right is still dated right; the three
-    events it dated wrong (140.31, 165.56, 168.34: a later card of a stack, reported
-    at the first card's spot) are gone."""
+    """The restart rule loses no correctly dated play, and drops the events that dated a later
+    card of a stack to the first card's spot."""
     old, new = replay(False), replay(True)
     assert (len(old), len(new)) == (28, 31)
     assert sum(e.stacked for e in new) >= 4

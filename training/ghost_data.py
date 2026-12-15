@@ -1,18 +1,14 @@
-"""IL_Replay -> a compact, engine-independent cache of every recorded match.
+"""Build a compact, engine-independent cache of every IL_Replay match.
 
-    .venv/bin/python -I training/ghost_data.py build            # all 52 parts, ~1 min on 8 procs
+    .venv/bin/python -I training/ghost_data.py build
     .venv/bin/python -I training/ghost_data.py info
 
-The IL_Replay parquet files are DOWNLOADED, UNTRUSTED data. This file is the only
-place that opens them, and it is written to run under `python -I` (isolated: no
-PYTHONPATH, no script/current directory on sys.path): it imports nothing from
-this repository and nothing from the data directory, only the standard library,
-numpy and pyarrow, and it only ever parses the files as data (parquet columns,
-`json.loads` of the payload string). Nothing is executed, unpickled or imported
-from the data.
+The parquet files are downloaded, untrusted data. Run under `python -I`: this
+module imports only the standard library, numpy and pyarrow, and only parses the
+files (parquet columns, `json.loads` of the payload). Nothing from the data is
+executed, unpickled or imported.
 
-What is kept, per match (both sides, nothing mapped to engine ids, so the same
-cache serves any engine build -- training/ghost.py does the mapping):
+Kept per match, both sides, with no engine ids (training/ghost.py does the mapping):
 
     matches.npz   tag, result (team's view: 1 win, 0 draw, -1 loss), crowns[2],
                   duration (timeline seconds), battle_type / game_mode (indices
@@ -51,8 +47,10 @@ MAX_CAND = 3
 
 
 def _part(path):
-    """One parquet part -> plain lists (strings stay strings; the parent builds
-    the vocabulary so indices are stable whatever the worker order)."""
+    """Parse one parquet part into plain lists.
+
+    Card keys stay strings; the parent builds the vocabulary so indices do not depend on worker order.
+    """
     import pyarrow.parquet as pq
     t = pq.read_table(path, columns=["replay_tag", "battle_type", "game_mode", "result",
                                      "payload_json"])

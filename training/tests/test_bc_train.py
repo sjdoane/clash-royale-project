@@ -1,7 +1,7 @@
 """The behaviour-cloning trainer for NetV3 (training/bc_train.py): targets, the
 noise cache, the losses, label metrics, checkpoint metadata.
 
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m pytest training/tests/test_bc_train.py -q -p no:cacheprovider
+    scripts/sim_env.sh .venv/bin/python -m pytest training/tests/test_bc_train.py -q -p no:cacheprovider
 """
 import argparse
 import os
@@ -14,7 +14,7 @@ import torch
 from training import common as C  # noqa: F401  (sets CLASH_DECK first)
 from training import obs_compat as OC
 
-pytestmark = pytest.mark.skipif(not OC.IS_GEN2, reason="NetV3 reads the gen-2 observation")
+pytestmark = pytest.mark.skipif(not OC.IS_GEN2, reason="NetV3 reads the current engine's observation")
 if OC.IS_GEN2:
     from training import bc_train as T
     from training import bcdata2 as D

@@ -14,7 +14,6 @@ and load the file to watch it; each tick carries the policy's value estimate and
 the card it chose.
 """
 import argparse
-import json
 import os
 import sys
 import time

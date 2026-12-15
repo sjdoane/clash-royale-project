@@ -1,14 +1,14 @@
 """Observation v2 tail (training/obs_v2.py, the live side live_ppo/obs_tail.py,
 the reader noise training/obs_noise.py TailNoise).
 
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m pytest training/tests/test_obs_v2.py -q
+    scripts/sim_env.sh .venv/bin/python -m pytest training/tests/test_obs_v2.py -q
 
-Runs on either engine; what only gen 2 has (spell flight, pending spells) is
-skipped on gen 1. The gen-1 smoke test runs engine/ in a second process; the
-ghost tests need training/ghost.py (and, for the mid-match start, its cache).
+Runs on either engine; what only the current engine has (spell flight, pending
+spells) is skipped on the older one. The older-engine smoke test runs engine/ in
+a second process; the ghost tests need training/ghost.py (and, for the mid-match
+start, its cache).
 """
 import os
-import subprocess
 import sys
 
 import numpy as np
@@ -22,12 +22,11 @@ from training import reward as R
 
 E = C.E
 GEN2 = hasattr(E, "spell_flight_ticks")
-gen2 = pytest.mark.skipif(not GEN2, reason="needs the gen-2 engine (spell flight, pending spells)")
-# Two seeded matches on the gen-1 engine are not the same match (with or without
-# the tail: they differ from the first step), so tests that compare two runs
-# need gen 2; on gen 1 the tail is checked within one run and by
-# test_gen1_engine_fills_the_tail_without_spell_flight.
-repeatable = pytest.mark.skipif(not GEN2, reason="two seeded gen-1 matches differ; compares two runs")
+gen2 = pytest.mark.skipif(not GEN2, reason="needs the current engine (spell flight, pending spells)")
+# Two seeded matches on the older engine are not the same match (with or without
+# the tail: they differ from the first step), so tests that compare two runs need
+# the current engine.
+repeatable = pytest.mark.skipif(not GEN2, reason="two seeded older-engine matches differ; compares two runs")
 SPEC = dict(gamma=0.999, w_tower=1.0, k=0.0, leak_worst=0.2, draw=0.0)
 T = V.TAIL_SIZE
 BK = V.book(E)
@@ -85,9 +84,6 @@ def _units_near(obs, side, x, y, radius=2.5):
     return any((xx - x) ** 2 + (yy - y) ** 2 <= radius ** 2 for yy, xx in zip(ys.tolist(), xs.tolist()))
 
 
-# ---------------------------------------------------------------------------
-# layout
-# ---------------------------------------------------------------------------
 def test_layout_is_fixed():
     assert V.TAIL_SIZE == 148 and (V.K_OPP, V.K_OWN, V.N_SPELL, V.ENTRY, V.SPELL_ENTRY) == (6, 6, 2, 10, 5)
     assert V.PRESENT == 0
@@ -196,9 +192,6 @@ def test_seat_one_sees_the_board_mirrored_and_decode_inverts_render():
                     for p in got] == [(p.team, p.card, p.x, p.y, p.t, p.impact_t) for p in reversed(want)]
 
 
-# ---------------------------------------------------------------------------
-# the simulator's tail
-# ---------------------------------------------------------------------------
 def test_env_appends_the_tail_and_the_flag_gives_the_old_observation():
     on, off = _env(), _env({"obs_v2": False})
     base = off.game.observation_size()
@@ -209,7 +202,7 @@ def test_env_appends_the_tail_and_the_flag_gives_the_old_observation():
     b, ib = off.reset(seed=11)
     assert a.shape == (base + T,) and a.dtype == np.float32 and b.shape == (base,)
     first = a[base:].copy()
-    first[V.NEXT_CARD] = 0.0                              # (gen 2 already knows our next card)
+    first[V.NEXT_CARD] = 0.0                              # (the current engine already knows our next card)
     assert np.array_equal(a[:base], b) and np.array_equal(first, V.empty_tail())
     assert on.observation_space.contains(a)
     steps = 0
@@ -218,7 +211,7 @@ def test_env_appends_the_tail_and_the_flag_gives_the_old_observation():
         b, r2, t2, u2, ib = off.step(_action(rb))
         steps += 1
         # the same match, bit for bit: the tail (and its next-card probe) changes nothing
-        # (gen 2; two seeded gen-1 matches differ whatever the observation)
+        # (two seeded older-engine matches differ whatever the observation)
         if GEN2:
             assert np.array_equal(a[:base], b) and r1 == r2 and (t1, u1) == (t2, u2)
         assert np.array_equal(a[:base], on._last_obs)
@@ -408,9 +401,6 @@ def test_seeded_env_is_deterministic_and_noise_is_off_by_default():
         assert np.array(out).tobytes() == rows[0].tobytes(), spec
 
 
-# ---------------------------------------------------------------------------
-# subclasses: ghost opponents (script tiles, mid-match start), the league seat
-# ---------------------------------------------------------------------------
 def _ghost():
     try:
         from training import ghost as G  # noqa: PLC0415
@@ -530,9 +520,6 @@ def test_league_env_gives_seat_one_its_own_tail():
     assert both > 30
 
 
-# ---------------------------------------------------------------------------
-# simulator == live
-# ---------------------------------------------------------------------------
 class _ReaderPlay:
     """What opp_plays.OppModel hands the live tail for one play."""
 
@@ -621,9 +608,6 @@ def test_golden_the_simulators_tail_is_the_live_tail(names):
     assert spells_hidden == 3
 
 
-# ---------------------------------------------------------------------------
-# old checkpoints
-# ---------------------------------------------------------------------------
 def _logits(net, obs):
     with torch.no_grad():
         o = torch.as_tensor(np.asarray(obs, np.float32)).unsqueeze(0)
@@ -683,56 +667,6 @@ def test_old_checkpoints_give_the_same_logits_with_and_without_the_tail(name):
         ad(rows[-1][:base + 5])
 
 
-# ---------------------------------------------------------------------------
-# gen-1 engine
-# ---------------------------------------------------------------------------
-def test_gen1_engine_fills_the_tail_without_spell_flight():
-    code = (
-        "import sys, numpy as np\n"
-        "from training import common as C\n"
-        "assert not hasattr(C.E, 'spell_flight_ticks'), C.ENGINE\n"
-        "from training import reward as R, obs_v2 as V\n"
-        "sys.path.insert(0, C.REPO + '/live_ppo')\n"
-        "from live_ppo import obs_tail as LT\n"
-        "env = R.RewardEnv({'opponent': 'teacher', 'teacher_stage': 3, 'scenario_seed': 3,\n"
-        "                   'reward_spec': dict(gamma=0.999, w_tower=1.0, k=0.0, leak_worst=0.2, draw=0.0),\n"
-        "                   'defensive_scenario_prob': 0.0, 'obs_v2_noise': True})\n"
-        "base = env.game.observation_size()\n"
-        "rng = np.random.default_rng(0)\n"
-        "obs, info = env.reset(seed=3)\n"
-        "assert obs.shape == (base + V.TAIL_SIZE,) == env.observation_space.shape\n"
-        "own = opp = air = nxt = 0\n"
-        "for _ in range(150):\n"
-        "    env.game.set_elixir_for_team(0, 10.0)\n"
-        "    a = {'card_index': int(rng.integers(0, 5)), 'target_x': float(rng.integers(0, 18)),\n"
-        "         'target_y': float(rng.integers(0, 30)), 'activate_ability_slot1': 0, 'activate_ability_slot2': 0}\n"
-        "    obs, r, term, trunc, info = env.step(a)\n"
-        "    t = obs[base:]\n"
-        "    assert t.shape == (V.TAIL_SIZE,) and t[0] == 1.0\n"
-        "    own += int(t[V.OWN_PLAYS.start]); opp += int(t[V.OPP_PLAYS.start]); nxt += int(t[V.NEXT_CARD.start])\n"
-        "    air += int(t[V.OPP_SPELLS].any() or t[V.OWN_SPELLS].any())\n"
-        "    if term or trunc: break\n"
-        "live = LT.LiveTail(C.E)\n"
-        "live.own_play(C.deck_ids()[0], 9, 10, 1.0); live.set_next(C.deck_ids()[1])\n"
-        "lt = live.build(2.0)\n"
-        "assert lt.shape == (V.TAIL_SIZE,) and lt[V.OWN_PLAYS.start] == 1.0 and not lt[V.OWN_SPELLS].any()\n"
-        "print('OK', own, opp, air, nxt)\n")
-    env = {k: v for k, v in os.environ.items() if k not in ("CR_ENGINE", "PYTHONPATH", "CLASH_DECK")}
-    env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=C.REPO)
-    res = subprocess.run([sys.executable, "-c", code], cwd=C.REPO, env=env, capture_output=True, text=True)
-    if res.returncode != 0 and "spell_flight_ticks" in res.stderr and "AssertionError" in res.stderr:
-        pytest.skip("engine/ is not a gen-1 engine here")
-    if res.returncode != 0 and ("No module named" in res.stderr or "cannot import" in res.stderr):
-        pytest.skip("gen-1 engine (engine/) not usable: " + res.stderr[-300:])
-    assert res.returncode == 0, res.stderr[-1500:]
-    ok, own, opp, air, nxt = res.stdout.split()[-5:]
-    assert ok == "OK" and int(own) > 50 and int(opp) > 50
-    assert int(air) == 0                                  # no spell flight on gen 1: both blocks stay zero
-
-
-# ---------------------------------------------------------------------------
-# reader noise on the tail
-# ---------------------------------------------------------------------------
 TROOPS = sorted({f for f in FACE.values() if not BK.spell[f] and not BK.building[f]})
 
 

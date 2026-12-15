@@ -1,7 +1,7 @@
 """Behaviour cloning for NetV3 (training/net_v3.py) on a bcdata2 dataset.
 
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m training.bc_train \
-        --data data/bc2/hog_g2 --name l0_h10 --lead 0 --what-h 10 --epochs 3
+    CR_ENGINE=<engine tree> .venv/bin/python -m training.bc_train \
+        --data <bcdata2 root> --name <name> --lead 0 --what-h 10 --epochs 3
 
 Targets (per decision row; `Targets`, built from the ROW table alone):
 
@@ -20,7 +20,7 @@ Targets (per decision row; `Targets`, built from the ROW table alone):
          states the net will act in), plus the rows selected by `--what-h`:
          "play" = the play rows themselves (the observation at the command
          tick), an integer H = every row whose next play is at most H ticks
-         away. `--no-what-on-when` leaves only the second set (the ablation).
+         away. `--no-what-on-when` leaves only the second set.
   ability   as WHEN, per engine slot, on rows where the ability is ready.
   auxiliary  bucketed time to the next own play; which slot it will be; the
          match result as the value target.
@@ -28,7 +28,7 @@ Targets (per decision row; `Targets`, built from the ROW table alone):
 Noise (on by default): the board noise (training/obs_noise.ObsNoise, measured
 defaults) and the tail noise (noise_tail_rows, names policy "spells") are both
 stateful per episode, and the loader serves shuffled rows, so each episode is
-noised once in time order and the CHANGED entries are cached per shard
+noised once in time order and the changed entries are cached per shard
 (`NoiseCache`, under runs/bc3/_cache/, never inside the dataset); the loader's
 noise hook scatters them into the batch.
 
@@ -92,7 +92,6 @@ def dataset_grid(ds):
     return int(fp["grid"])
 
 
-# ------------------------------------------------------------------ targets ---
 def build_targets(rows, eps, lead, interval, cost, stats=None):
     """Per-row targets of one shard (see the module docstring). Arrays over the
     shard's rows: when (-1 ignore / 0 / 1), w_slot, w_tile, w_dt (the assigned
@@ -228,7 +227,6 @@ class Targets:
         return batch
 
 
-# -------------------------------------------------------------------- noise ---
 def _episode_seed(seed, ep):
     return int((int(seed) * 1000003 + int(ep["m"]) * 4 + int(ep["side"]) * 2 + int(ep["mirrored"]))
                % (2 ** 31 - 1))
@@ -370,7 +368,6 @@ class NoiseCache:
         return obs
 
 
-# ------------------------------------------------------------------- losses ---
 def _what_rows(batch, what_h, what_on_when):
     """(row mask, slot target, tile target) of the WHAT / WHERE loss."""
     a = batch["t_when"] == 1
@@ -399,8 +396,7 @@ def when_kept(obs, free_elixir=None, free_behind=False):
     """Rows that keep their WHEN reference (bool, obs: (..., obs_dim)).
     free_elixir: rows reading that much elixir or more lose it (a full bar).
     free_behind: rows where more of our Princess Towers are down than of the opponent's lose it. The human
-    matches include players who stop playing once a match looks lost; live, 2026-11-23, the policy sat at a
-    full bar with p(play) 0.004 whenever our towers were down and theirs untouched."""
+    matches include players who stop playing once a match looks lost, which teaches the policy to give up."""
     keep = torch.ones(obs.shape[:-1], dtype=torch.bool, device=obs.device)
     if free_elixir is not None:
         keep = keep & (obs[..., C.SPATIAL_SIZE] * 10.0 < float(free_elixir) - 1e-4)
@@ -466,7 +462,6 @@ def forward_losses(net, batch, what_h=10, what_on_when=True, weights=None, detai
                           "slot": slot, "tile": tile, "rows": rows, "place": place, "place_ok": ok}
 
 
-# ------------------------------------------------------------ label metrics ---
 def _opp_recent(obs, base, card_id, max_age_s):
     """Rows whose tail shows an opponent play of `card_id` at most max_age_s old."""
     plays = obs[:, base + OV.OPP_PLAYS.start:base + OV.OPP_PLAYS.stop].reshape(len(obs), OV.K_OPP, OV.ENTRY)
@@ -639,7 +634,6 @@ def format_label_metrics(d):
     return "\n".join(lines)
 
 
-# ------------------------------------------------------------------ loaders ---
 def pick_device(device=None):
     if device:
         return device
@@ -691,7 +685,6 @@ def label_metrics_cli(weights, dataset_root, noise=True, device=None, max_batche
     return out
 
 
-# -------------------------------------------------------------------- train ---
 def train(a, log=print):
     device = pick_device(a.device)
     torch.manual_seed(a.seed)

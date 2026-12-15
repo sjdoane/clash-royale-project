@@ -4,33 +4,17 @@
     decision_hz(cli_hz, cli_ticks, checkpoint blob)   what driver.py sets the loop to
     decision_rate.py runs/live/<run> [more runs] [--hz 2]   the measured loop budget
 
-The rate. The engine runs ENGINE_TPS = 10 ticks per second, and a policy must
-be stepped at the interval it was trained at (its recurrent state and the
-act-delay it learned are in decisions). In order:
+The engine runs ENGINE_TPS = 10 ticks per second, and a policy must be stepped at
+the interval it was trained at. The rate comes from, in order: --decision-hz,
+--decision-ticks (10 / N per second), the checkpoint's `decision_ticks` (written by
+training/net_v3.save_v3), its `decision_hz`, else 1.0.
 
-    --decision-hz H            (driver flag; 0 = not given)
-    --decision-ticks N         (driver flag; 0 = not given): 10 / N per second
-    checkpoint `decision_ticks` (training/net_v3.save_v3 writes it; gen 2: 5)
-    checkpoint `decision_hz`    (older checkpoints)
-    1.0                         (every checkpoint before gen 2: 10 ticks)
-
-The budget (budget()). From a recorded live run's latency.jsonl (board capture
-and publish times, each play's decision, tap start and end), board_age.csv and
-live.log (what every decision cost), for a decision every 1 / hz seconds:
-
-  * boards per decision: the perception thread publishes one board per frame
-    (about 11 a second), a decision takes the newest;
-  * what a decision costs (encode + policy + logging) against the interval;
-  * the tap: two clicks, about 0.38 s, sent by one actuator thread whose queue
-    holds one more placement and DROPS a third (live/wda_actuator.py). A tap
-    still going out when the next decision comes is counted;
-  * the play's effect: when the board on which the card has left its slot is
-    captured and when the loop has it. A decision made before that sees the
-    old hand (the elixir is already debited: play_watch.PlayWatch.owed), so
-    it can pick the same slot again and the second tap would land on whatever
-    card has cycled into it.
-
-Nothing here taps or captures: it reads files.
+budget() reads a recorded run's latency.jsonl, board_age.csv and live.log and checks,
+for one decision every 1 / hz seconds: boards per decision, decision cost against the
+interval, taps still going out at the next decision (the actuator queue holds one more
+placement and drops a third), and how often the next decision comes before the loop
+has a board on which the played card has left its slot. A decision before that sees
+the old hand and can pick the same slot again. Reads files only.
 """
 from __future__ import annotations
 
@@ -48,8 +32,7 @@ DEFAULT_HZ = 1.0
 
 def decision_hz(cli_hz=0.0, cli_ticks=0, blob=None, default=DEFAULT_HZ):
     """(decisions per second, where the number came from). `blob`: the loaded
-    checkpoint (a dict) or None. A checkpoint without either key, and no flag:
-    `default`, as before."""
+    checkpoint (a dict) or None. With no flag and no checkpoint key: `default`."""
     if cli_hz and float(cli_hz) > 0:
         return float(cli_hz), "--decision-hz"
     if cli_ticks and int(cli_ticks) > 0:
@@ -68,7 +51,6 @@ def decision_hz(cli_hz=0.0, cli_ticks=0, blob=None, default=DEFAULT_HZ):
     return float(default), "default"
 
 
-# ------------------------------------------------------------------ budget ---
 _ROW = re.compile(r"^\s+(\d+\.\d)\s+(\S+)\s+\d+\s+\d+\s+\d+\s+(\d+)\s+.*?\s(\d+)\s*$")
 
 

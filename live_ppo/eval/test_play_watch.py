@@ -1,7 +1,4 @@
-"""live_ppo/play_watch.py: which placements landed, and the elixir still owed.
-
-    .venv/bin/python -m pytest -q live_ppo/eval/test_play_watch.py
-"""
+"""Tests for live_ppo/play_watch.py: which placements landed, and the elixir still owed."""
 import json
 import sys
 from pathlib import Path
@@ -120,9 +117,10 @@ RUN = REPO / "runs" / "live" / "20261120-093139"
 
 @pytest.mark.skipif(not (RUN / "latency.jsonl").exists(), reason="the recorded match is not on this machine")
 def test_first_live_match_verdicts():
-    """The watch fed the match's own log gives the frame-by-frame verdicts:
-    36 of 45 landed; 11-14 while another window was in front, 18/30/35/42 on a
-    slot whose card had not arrived, 44 at the final whistle."""
+    """Replaying a recorded match's log gives the expected per-play verdicts.
+
+    Plays 11-14 went out while another window was in front, 18/30/35/42 hit a slot whose
+    card had not arrived, and 44 came at the final whistle."""
     rows = [json.loads(line) for line in open(RUN / "latency.jsonl")]
     ev = []
     for r in rows:

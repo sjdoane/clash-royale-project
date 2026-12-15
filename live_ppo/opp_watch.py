@@ -1,42 +1,24 @@
-"""Opponent deploy stopwatches: when and where the opponent plays a troop or a
-building, read off the game's own deploy marker.
+"""Opponent deploy stopwatches: when and where the opponent plays a troop or building.
 
-Every troop / building play draws a gold-rimmed stopwatch at the deploy point
-for the deploy time. Its face starts white and fills RED for the opponent,
-BLUE for us. So the watch gives the play's time (first sighting) and tile (its
-centre) directly, without waiting for YOLO to find a body, and it is there for
-plays whose bodies YOLO never sees (behind the King Tower, under a splash, one
-bat among many). It says nothing about WHICH card: identity still comes from
-the YOLO bodies born next to it (opp_plays.OppModel joins the two). Spells draw
-no watch (they are live_ppo/opp_spells.py's job).
+Every troop or building play draws a gold-rimmed stopwatch at the deploy point for the
+deploy time. Its face starts white and fills red for the opponent, blue for us. The
+watch gives the play's time and tile directly, including plays whose bodies YOLO never
+sees, but not the card: identity comes from the YOLO bodies born next to it
+(opp_plays.OppModel joins the two). Spells draw no watch (see opp_spells.py).
 
-Detection (per frame, in the 549x976 reference frame; ~0.03 s on the Mac):
-Hough circles r 9-16 px on the blurred gray image; a circle is a watch when
->= RING_MIN of a 48-point ring just outside it is gold (H 8-32, S >= 110) and
->= FACE_MIN of three inner rings is red / blue / white. Side: red share >= 0.08
-and above blue -> 1 (opponent); blue likewise -> 0; else -1 (still white).
+Detection, in the 549x976 reference frame: Hough circles of radius 9-16 px; a circle
+is a watch when RING_MIN of a ring just outside it is gold and FACE_MIN of three inner
+rings is red, blue or white. Side: 1 (red), 0 (blue), -1 (still white).
 
-Events (causal): a sighting joins the open event within JOIN_PX whose last
-sighting is <= GAP_S old; an event is an opponent play once it has RED_MIN red
-sightings and more red than blue; a new event within MERGE_S / MERGE_PX of an
-already reported one is the same play (a watch that flickers out and back).
-Its time is its FIRST sighting (white face included), so the play is dated to
-the deploy, not to the confirmation ~0.25-0.5 s later; when the watch was cut
-in pieces by something passing over it, the first piece's (within MERGE_S).
+Events: a sighting joins the open event within JOIN_PX seen at most GAP_S ago; an event
+is an opponent play once it has RED_MIN red sightings and more red than blue. A new
+event within MERGE_S / MERGE_PX of a reported one is the same play (a flickering or
+occluded watch). A play is dated to its first sighting, white face included.
 
-A SECOND card dropped on a tile whose stopwatch is still running (or within
-GAP_S of its end; also the opponent's card on OUR running watch) restarts the
-watch: the face goes back to white and fills again. So a sighting that joins
-an event (or starts one on a reported event's spot) with at most RESTART_RATIO
-of the colour share the event had reached, at least RESTART_DROP less, and a
-face at least RESTART_WHITE white, starts a NEW event there, which is never
-merged into the old one. Live match 2 (2026-11-22): of the opponent's 6 plays
-on a running watch, 5 show such a restart (colour falling to 0.00-0.31 of its
-highest; the 6th, 0.26 s after the first, shows none); the largest fall on a
-watch that did not restart was to 0.69 of its highest at white >= 0.45 (both
-live runs, 60 opponent watch events). `restart=False` is the reader as before.
-
-Measured against by-eye labels in runs/perception/report_sections/opp_plays.md.
+A second card dropped on a tile whose stopwatch is still running restarts the watch:
+the face goes back to white and fills again. A sighting whose colour share falls to at
+most RESTART_RATIO of the event's highest, at least RESTART_DROP lower, with a face at
+least RESTART_WHITE white, starts a new event that is never merged into the old one.
 """
 from __future__ import annotations
 
@@ -61,8 +43,10 @@ def to_ref(bgr):
 
 
 def watches(bgr, ring_min=RING_MIN, face_min=FACE_MIN):
-    """Deploy stopwatches in a BGR frame -> [(cx, cy, side, red, blue, white, ring)]
-    in reference pixels; side 1 opponent, 0 ours, -1 white (not yet filled)."""
+    """Deploy stopwatches in a BGR frame as [(cx, cy, side, red, blue, white, ring)].
+
+    Reference pixels; side 1 opponent, 0 ours, -1 white (not yet filled).
+    """
     im = to_ref(bgr)
     hsv = cv2.cvtColor(im, cv2.COLOR_BGR2HSV)
     H, S, V = (hsv[..., i].astype(np.int16) for i in range(3))
@@ -147,8 +131,8 @@ class OppWatches:
                 and col <= self.RESTART_RATIO * cmax)
 
     def update(self, ws, t: float) -> list[WatchEvent]:
-        """Feed one frame's `watches()` at match time t; returns the opponent
-        plays confirmed on this frame (WatchEvent, dated to the first sighting)."""
+        """Feed one frame's `watches()` at match time t; return the opponent plays
+        confirmed on this frame, dated to their first sighting."""
         forced = []
         for x, y, side, *rest in arena_watches(ws):
             ev = None

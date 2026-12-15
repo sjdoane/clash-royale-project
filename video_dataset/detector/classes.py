@@ -1,4 +1,4 @@
-"""Detector class taxonomy for the CURRENT card pool.
+"""Detector class taxonomy for the current card pool.
 
 Classes are on-board *unit* identities (what a box looks like), named after
 the card (RoyaleAPI keys) with the form as a suffix: `-ev1` for an Evolution,

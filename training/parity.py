@@ -1,9 +1,8 @@
 """Replay parity: do real matches come out the same when both humans' recorded
 plays are re-simulated in an engine?
 
-    .venv/bin/python -m training.parity --engine build/gen2/engine --n 1000
-    .venv/bin/python -m training.parity --engine build/gen2/engine --engine engine --n 1000 \\
-        --out evals/parity_20261121.json
+    .venv/bin/python -m training.parity --engine <engine tree> --n 1000
+    .venv/bin/python -m training.parity --engine <tree a> --engine <tree b> --n 1000 --out parity.json
     ... --n 0            # every eligible match
     ... --convention bc  # another replay convention (ghost.CONVENTIONS); the
                          # default is ghost.CONVENTION
@@ -12,7 +11,7 @@ plays are re-simulated in an engine?
     ... --faced any --n 20000 --card-bias     # all decks + per-card bias regression
 
     from training import parity
-    res = parity.parity("build/gen2/engine", n=1000)       # -> dict (summary, rows)
+    res = parity.parity("<engine tree>", n=1000)           # -> dict (summary, rows)
 
 For each sampled Hog 2.6 match (one of the two real players used our eight
 cards; `--faced exact` = in our exact forms; `--faced any` = any match, team 0
@@ -38,15 +37,15 @@ result is compared with the dataset's:
                     top-up, dropped (refused three times), not reached (the
                     engine's match was over before the play's tick).
   faithful until    ghost.Fidelity: the last tick at which the simulation was
-                    not yet PROVABLY off the real match (a simulated tower below
+                    not yet provably off the real match (a simulated tower below
                     the real final health, a tower standing where a recorded
                     pocket play proves it was down, the engine's match over
                     early). The dataset has no tower health over time, so this
                     is an upper bound on how long the replay is right.
-  winner agreement  is over ALL sampled matches (the simulation's draws count
+  winner agreement  is over all sampled matches (the simulation's draws count
                     as disagreements unless the real match was a draw);
-                    `winner_agreement_sim_decided` is the old builder's
-                    denominator (matches the simulation decided).
+                    `winner_agreement_sim_decided` counts only the matches the
+                    simulation decided.
 
 A match can only be replayed by an engine that has every card of both decks in
 the recorded form. With several --engine arguments the first engine is also run
@@ -78,7 +77,6 @@ PLAY_KEYS = ("recorded", "played", "exact", "late", "moved_tile", "topup", "drop
              "abilities_dropped")
 
 
-# ------------------------------------------------------------ child process ---
 def _eligible(store, faced, min_plays=4):
     """[(tag, match, side0)]: matches this engine can replay; side0 = the 2.6 player."""
     import numpy as np
@@ -189,7 +187,6 @@ def _child(a):
         json.dump({"meta": meta, "rows": rows}, f)
 
 
-# ------------------------------------------------------------------ summary ---
 def _p(k, n):
     if not n:
         return {"p": None, "k": int(k), "n": 0}
@@ -202,7 +199,7 @@ def summarize(rows):
     s = {"matches": n, "winner_agreement": _p(sum(r["agree"] for r in rows), n)}
     dec = [r for r in rows if r["real"] != 0]
     s["winner_agreement_real_decisive"] = _p(sum(r["agree"] for r in dec), len(dec))
-    dec = [r for r in rows if r["sim"] != 0]         # the old builder's denominator
+    dec = [r for r in rows if r["sim"] != 0]         # matches the simulation decided
     s["winner_agreement_sim_decided"] = _p(sum(r["agree"] for r in dec), len(dec))
     s["real_result_team0"] = {k: sum(1 for r in rows if r["real"] == v) / max(1, n)
                               for k, v in (("win", 1), ("draw", 0), ("loss", -1))}
@@ -310,7 +307,6 @@ def faithful_summary(rows):
     return out
 
 
-# ---------------------------------------------------------------- card bias ---
 def card_bias(rows, names=None, min_held=200, seed=DEFAULT_SEED, permutations=200, top=20):
     """Which cards the simulator makes too strong or too weak.
 
@@ -484,7 +480,6 @@ def show(name, s):
                   f"never diverged {_pct(c['never_provably_diverged'])}")
 
 
-# ------------------------------------------------------------------- parent ---
 def _run_child(engine, mode, out, extra):
     env = dict(os.environ, CR_ENGINE=os.path.abspath(engine), PYTHONDONTWRITEBYTECODE="1")
     env.pop("CLASH_DECK", None)

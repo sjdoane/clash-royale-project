@@ -279,7 +279,6 @@ def test_unfinished_shards_are_invisible_and_summary_counts(data):
     assert s["served_default"] == sum(len(b["slot"]) for b in _collect(ds.loader(flt=D.RowFilter(split=None))))
 
 
-# ------------------------------------------------------------- tower guard ---
 def _drop(a, names):
     """The same records without `names` (a shard written before those fields)."""
     dt = np.dtype([(n, a.dtype[n]) for n in a.dtype.names if n not in names])

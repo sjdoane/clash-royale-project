@@ -1,28 +1,18 @@
-"""Screen-reading faults of live match runs/live/20261120-185026 (the second real match).
+"""Tests for own-tower HP reading and Goblin Barrel handling on one recorded match.
 
-    .venv/bin/python -m pytest -q live_ppo/eval/test_live_match2.py
+Checked: an enemy level badge on our tower numeral is not read as digits, the own King's
+numeral is read while it falls, a Goblin Barrel's throw and landing are one opponent play,
+and its landing side reaches the observation tail during the flight.
 
-What went wrong in that match and is checked here:
-
-* our Princess towers were fed 0.04-0.10 for seconds while really at 0.5-1.0: an enemy
-  goblin's red level badge ("11") stood on our numeral and was read as digits
-  (3052 as 312, 2677 as 217, 2448 as 218, 1000 as 110), and the filter took the low read;
-* our King was fed 1.00 while it fell from 4574 to 57: its numeral was never read;
-* every Goblin Barrel was two opponent plays (the sprite over their King Tower, then
-  the goblins on our side).
-* a Goblin Barrel's target was not in the tail until 4 s after the throw (it had
-  landed by then): now from the first frames of its flight (live_ppo/spell_flight.py).
-
-Fixtures (all from this match only, none from the held-out videos):
+Fixtures, all from the same match:
 
   labels_own_towers_live_20261120-185026.json        by-eye HP of our three towers per frame
-  fixture_own_tower_reads_live_20261120-185026.json  the readers' per-frame bar / numeral reads,
-                                                     before and after the reader fix
-  fixture_tower_crops_live_20261120-185026.npz       ten 76x42 / 100x44 px crops around a bar
-  fixture_goblin_barrels_live_20261120-185026.json   the detector's Goblin Barrel / Goblin boxes
+  fixture_own_tower_reads_live_20261120-185026.json  per-frame bar and numeral reads, with and
+                                                     without badge flagging
+  fixture_tower_crops_live_20261120-185026.npz       crops around tower bars
+  fixture_goblin_barrels_live_20261120-185026.json   detector Goblin Barrel and Goblin boxes
 
-The last test replays the recorded frames themselves and is skipped where the run
-directory is not on disk.
+The last test replays the recorded frames and is skipped when the run is not on disk.
 """
 from __future__ import annotations
 
@@ -45,11 +35,10 @@ READS = json.loads((EVAL / f"fixture_own_tower_reads_live_{RUN}.json").read_text
 BARRELS = json.loads((EVAL / f"fixture_goblin_barrels_live_{RUN}.json").read_text())
 CROPS = np.load(EVAL / f"fixture_tower_crops_live_{RUN}.npz")
 PRINCESS = ("own_princess_left", "own_princess_right")
-TOL = 0.05                       # "the fed value is right": within 5 % of the tower's max HP
+TOL = 0.05                       # a fed value is right within 5 % of the tower's max HP
 OWN_DECK = [125, 168, 129, 15, 40, 72, 33, 7]     # the deck we played in that match
 
 
-# ------------------------------------------------------------------ helpers
 def truth(key) -> dict:
     """{frame: true HP fraction} for the frames that were labelled."""
     out = {}
@@ -114,12 +103,9 @@ def canvas(*names):
     return img, [meta[n] for n in names]
 
 
-# ------------------------------------------------------------------ own Princess towers
 @pytest.mark.parametrize("key", PRINCESS)
 def test_badge_digits_never_pull_the_fed_value_down(key):
-    """The reads of the old reader (the badge read as digits, unflagged) through the
-    filter: the fed value is never more than 5 % under the tower's real HP. Before the
-    fix it sat 0.73 (left) and 0.81 (right) under it for seconds."""
+    """Even with unflagged badge reads, the filter never feeds more than 5 % under the real HP."""
     err = errors(key, princess_steps(key, "reads_before"))
     low = {fr: round(e, 3) for fr, e in err.items() if e < -TOL}
     assert not low, f"{len(low)} frames fed too low, first {sorted(low.items())[:5]}"
@@ -128,17 +114,16 @@ def test_badge_digits_never_pull_the_fed_value_down(key):
 
 @pytest.mark.parametrize("key", PRINCESS)
 def test_princess_fed_value_tracks_the_real_hp(key):
-    """Today's reads (badges flagged) through the filter: >= 97.5 % of the labelled frames
-    within 5 % (measured 98.9 % left, 98.2 % right; the rest are lags of 1-16 frames
-    after a hit under a troop), none too low."""
+    """With badges flagged, >= 97.5 % of labelled frames are within 5 % and none is too low.
+
+    The misses are short lags after a hit while a troop covers the bar."""
     err = errors(key, princess_steps(key, "reads"))
     assert min(err.values()) >= -TOL
     assert share(err) >= 0.975
 
 
 def test_reader_does_not_read_a_level_badge_as_a_digit():
-    """Crops with a goblin's badge on our numeral: the old reader gave 312 (for 3052),
-    217 (2677), 5111 (501), 218 (2448) and 110 (1000) with confidence 0.46-0.76."""
+    """A goblin's level badge over our numeral reads as occluded, not as digits."""
     clean = {"own_princess_right": "own_princess_right_f300", "own_princess_left": "own_princess_left_f1000"}
     badge = ["own_princess_right_f360", "own_princess_right_f372", "own_princess_right_f1413",
              "own_princess_left_f830", "own_princess_left_f1665"]
@@ -147,14 +132,13 @@ def test_reader_does_not_read_a_level_badge_as_a_digit():
         reader = H.OwnTowerReader()
         img, (m0,) = canvas(clean[key])
         _bar, num = reader.read(img)[key]
-        assert num.value == m0["hp"] and not getattr(num, "occluded", False)   # a clear numeral reads as before
+        assert num.value == m0["hp"] and not getattr(num, "occluded", False)   # a clear numeral
         img, (m,) = canvas(name)
         _bar, num = reader.read(img)[key]
         assert num.value is None and getattr(num, "occluded", False), (name, num)   # hidden, and said so
         assert m["hp"] not in (None, 0)
 
 
-# ------------------------------------------------------------------ own King
 def test_king_numeral_is_read_off_the_bar():
     king = H.OwnKing()
     for name in ("own_king_f1805", "own_king_f2000", "own_king_f2037"):
@@ -166,8 +150,7 @@ def test_king_numeral_is_read_off_the_bar():
 
 
 def test_king_is_not_held_at_full_while_its_number_falls():
-    """Our King fell 4824 -> 57 over the last 22 s; the engine's bar reader fed 1.00
-    at 159-165.6 s and 175.1-179.3 s of that match. The numeral reader follows it."""
+    """The numeral reader follows our King's HP down instead of holding it at full."""
     err = errors("own_king", king_steps())
     assert share(err) >= 0.99
     tr = truth("own_king")
@@ -181,7 +164,6 @@ def test_king_reader_keeps_the_stock_value_until_it_has_a_measurement():
     assert not king.feed(None, None).measured                    # asleep at full HP: no bar drawn
 
 
-# ------------------------------------------------------------------ Goblin Barrel
 def barrel_plays(hz=None, **kw):
     m = P.OppModel(OWN_DECK, spells=True, **kw)
     last = -1e9
@@ -196,8 +178,7 @@ def barrel_plays(hz=None, **kw):
 
 @pytest.mark.parametrize("hz", [None, 4.0])
 def test_six_goblin_barrels_are_six_plays(hz):
-    """Six real barrels; 11 plays before the fix (12 in the live log), at the recorded
-    frame rate and at the 4 Hz the evaluation scripts run at."""
+    """Six barrels give six plays at the recorded frame rate and at the 4 Hz of the evaluation scripts."""
     plays = barrel_plays(hz)
     assert len(plays) == len(BARRELS["barrels"]) == 6
     t_of = {fr: t for fr, t, _d in BARRELS["frames"]}
@@ -258,16 +239,16 @@ def test_two_throws_are_two_plays():
     assert len(_model_plays(frames)) == 2
 
 
-# ------------------------------------------------------------------ the barrel's target, in flight
 OPP_LABELS = json.loads((EVAL / f"labels_opp_plays_live_{RUN}.json").read_text())
 THROWN = [p for p in OPP_LABELS["plays"] if p["card"] == "Goblin Barrel"]
-SIDE_IN_S = 0.6                  # the target: the side is in the tail this soon after the throw
+SIDE_IN_S = 0.6                  # the side must be in the tail this soon after the throw
 
 
 def barrel_tail():
-    """The six barrels through the reader and the live tail, frame by frame as live:
-    per labelled barrel, [(s since the labelled throw, OPP_SPELLS 2 x 5, the barrel's
-    OPP_PLAYS entry or None)] for the 4.5 s after it."""
+    """Feed the barrel frames through the reader and live tail.
+
+    Returns, per labelled barrel, [(s since the throw, OPP_SPELLS 2 x 5, its OPP_PLAYS
+    entry or None)] for the 4.5 s after it."""
     import obs_tail as LT
     from training import obs_v2 as V
     m = P.OppModel(OWN_DECK, spells=True)
@@ -296,11 +277,9 @@ def test_barrel_fixture_and_labels_are_the_same_six_throws():
 
 
 def test_plain_barrels_side_is_in_the_tail_within_0_6_s():
-    """Match 2's four plain Goblin Barrels (right tower, left, left, our King Tower):
-    the tail's OPP_SPELLS entry appears 0.26-0.44 s after the labelled throw, on the
-    right side from its first frame to its last, within a tile and a half of where the
-    goblins came down, and counts down to the labelled landing within 0.15 s (0.3 s for
-    the one at the King Tower)."""
+    """Each plain barrel's OPP_SPELLS entry appears within 0.6 s, stays on the right side,
+    lies within 1.5 tiles of the landing and predicts the landing time within 0.15 s
+    (0.3 s at the King Tower)."""
     import spell_flight as F
     rows, V = barrel_tail()
     delays = []
@@ -316,8 +295,7 @@ def test_plain_barrels_side_is_in_the_tail_within_0_6_s():
             x, y = e[V.S_X] * (V.BOARD_W - 1), e[V.S_Y] * (V.BOARD_H - 1)
             assert F.side_of(x) == F.side_of(gx), (g["t"], dt)                # never the wrong side
             assert abs(x - gx) <= 1.0 and abs(y - gy) <= 1.5, (g["t"], dt, x, y)
-            # the landing time: within 0.10 s at a Princess Tower; the one at our King
-            # Tower (a longer flight than any the model was fitted on live) up to 0.28 s late
+            # the King Tower flight is longer than any in the fit data, so it gets a wider tolerance
             tol = 0.3 if F.side_of(gx) == "king" else 0.15
             assert abs(dt + e[V.S_TTI] * V.TTI_CAP_S - flight) <= tol, (g["t"], dt)
             assert e[V.S_CODE] == pytest.approx(V.card_code(P._BY_NAME["goblinbarrel"]))
@@ -336,9 +314,9 @@ def test_plain_barrels_side_is_in_the_tail_within_0_6_s():
 
 
 def test_evolved_barrels_get_no_estimate():
-    """An evolved Goblin Barrel is two barrels, drawn as ONE widening box on the centre
-    line and lost after about 1.9 s: nothing can be said about its targets, so nothing
-    is (no OPP_SPELLS entry; the tile only after the old 4 s)."""
+    """An evolved barrel gets no OPP_SPELLS entry and no early tile.
+
+    It is two barrels drawn as one widening box on the centre line, so its targets are unknown."""
     rows, V = barrel_tail()
     for g in (g for g in THROWN if g["form"] == "evo"):
         r = rows[g["frame"]]
@@ -349,7 +327,7 @@ def test_evolved_barrels_get_no_estimate():
 
 
 def test_no_estimate_without_the_flight_model(monkeypatch):
-    """The reader as before: a class without a fit (what Rocket and Arrows still are)."""
+    """A spell class without a flight fit gets no OPP_SPELLS entry."""
     import spell_flight as F
     monkeypatch.setattr(F, "FIT", {})
     rows, V = barrel_tail()
@@ -357,10 +335,10 @@ def test_no_estimate_without_the_flight_model(monkeypatch):
 
 
 def _fly(cls, d, hz=11.0, lag=0.1, start=None, base=None):
-    """A made-up throw of class `cls` at tile d on the flight model of `base` (default:
-    its own), fed to the reader frame by frame; `start`: the first seconds of the
-    flight the detector misses. -> ([(s since the first sighting, the play's .land)],
-    the reader's play)."""
+    """Feed a synthetic throw of `cls` at tile d, on the flight model of `base`, to the reader.
+
+    `start` is how many seconds of the flight the detector misses. Returns
+    ([(s since the first sighting, the play's .land)], the reader's play)."""
     import spell_flight as F
     base = base or cls
     T = F.flight_s(base, d)
@@ -395,22 +373,21 @@ def test_a_fireball_gets_its_side_in_flight():
 
 
 @pytest.mark.parametrize("cls,kw", [
-    ("rocket", {"base": "goblin-barrel"}),               # no fit: the old behaviour
+    ("rocket", {"base": "goblin-barrel"}),               # no fit
     ("arrows", {"base": "fireball"}),
     ("goblin-barrel-ev1", {"base": "goblin-barrel"}),    # the evolved card: two barrels
     ("goblin-barrel", {"start": 1.2}),                   # first seen half-way down the field
 ])
 def test_no_estimate_for_what_the_model_does_not_cover(cls, kw):
     got, play = _fly(cls, (14.0, 5.5), **kw)
-    assert play is not None                              # the throw itself is a play, as before
+    assert play is not None                              # the throw itself is still a play
     assert len(got) > 10 and all(e is None for _tau, e in got)
 
 
-# ------------------------------------------------------------------ the recorded frames
 @pytest.mark.skipif(not (REPO / "runs" / "live" / RUN / "raw" / "frames.jsonl").exists(),
                     reason=f"runs/live/{RUN} is not on disk")
 def test_recorded_frames_replay_within_5_percent():
-    """Readers + filters over the match's 1933 in-game frames (about 30 s)."""
+    """Readers and filters over the match's recorded in-game frames."""
     import cv2
     raw = REPO / "runs" / "live" / RUN / "raw"
     own, king = H.OwnTowers(hz=READS["hz"]), H.OwnKing(hz=READS["hz"])

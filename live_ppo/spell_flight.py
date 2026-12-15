@@ -11,32 +11,23 @@ rows; box CENTRE, continuous) that is, for a throw that left at t_L for D:
     cy(t) = Ly + (Dy - Ly) * s + h0 * (1 - s) + h1 * s + g * (t - t_L) * (T - t + t_L)
 
 h0 / h1: how far above its ground point the sprite's box centre is drawn when
-it leaves the tower top / when it comes down; g: the arc (constant "gravity",
-so a longer throw rises higher: measured, the t^2 term is the same for throws
-at a Princess Tower and at the King Tower). So the sideways drift of the first
-frames gives (Dx - Lx) / T and the initial climb gives T: both are readable
-long before the sprite gets anywhere near its target.
+it leaves the tower top / when it comes down; g: the arc (a constant "gravity",
+so a longer throw rises higher). The sideways drift of the first frames gives
+(Dx - Lx) / T and the initial climb gives T, both readable long before the
+sprite nears its target.
 
 `estimate()` is a grid posterior: every half tile of the board is a candidate
-D (and a few launch-time offsets: the first sighting comes up to 0.3 s after
-the throw), scored by the squared residual of the sightings so far (flat
-prior). The posterior mean is the landing point, its spread says how good it
-is, the mass per third of the board (left lane / middle / right lane) is the
-side. opp_spells.OppSpellDetector runs it on every frame of a thrown track
-first seen over their King Tower and hands the estimate to the tail
-(obs_tail.LiveTail) once the side is known (KNOWN_P, KNOWN_PTS).
+D (with a few launch-time offsets, since the first sighting comes up to 0.3 s
+after the throw), scored by the squared residual of the sightings so far. The
+posterior mean is the landing point, its spread the uncertainty, and the mass
+per third of the board (left lane / middle / right lane) the side.
+opp_spells.OppSpellDetector runs it on every frame of a thrown track first seen
+over their King Tower.
 
-Parameters were fitted on the two live runs (runs/live/20261120-093139,
--185026) and ten training videos only (dense 12 Hz detections around every
-opponent throw; landing truth: where a Goblin Barrel's goblins appeared, a
-Fireball's explosion box; a Giant Snowball has no such mark, its row is the
-fit of whole flights). Never on the held-out or test videos. FIT has the
-sample sizes; live_ppo/eval/spell_flight_cases.json holds the throws and
-live_ppo/eval/test_spell_flight.py the accuracy asserted on them.
-
-Not fitted: Rocket (10 throws; it climbs off the top of the screen and the
-detector loses it mid-flight), Arrows (2 throws). Those keep the old
-behaviour (tile shown FLIGHT_S after the cast).
+Parameters were fitted on recorded live matches and training videos, never on
+held-out or test videos; eval/test_spell_flight.py asserts the accuracy. Rocket
+(it climbs off the screen) and Arrows have no fit; their tile is shown FLIGHT_S
+after the cast.
 """
 from __future__ import annotations
 
@@ -58,12 +49,11 @@ FIT = {
 }
 
 # A throw is fitted only if its first sighting is this close to where sprites
-# leave the tower top (65 Goblin Barrels: <= 0.73 tiles; 43 Fireballs <= 2.9).
+# leave the tower top.
 SEEN_FROM = (8.5, 30.2)
 SEEN_R = 3.0
 # The side is "known" (and the estimate shown) from this posterior mass on
-# this many sightings: Goblin Barrel 64 of 65 within 0.6 s of the first
-# sighting, none wrong (fit data).
+# this many sightings.
 KNOWN_P = 0.9
 KNOWN_PTS = 3
 
@@ -123,8 +113,8 @@ def from_launch(cx: float, cy: float) -> bool:
 
 
 def estimate(cls: str, pts) -> Estimate | None:
-    """pts: sightings (t, cx, cy) of one thrown sprite from its first one on
-    (detector tiles, box centre). None for a class without a fit or < 2 pts."""
+    """Estimate the landing from sightings (t, cx, cy) of one thrown sprite (detector
+    tiles, box centre). None for a class without a fit or fewer than 2 sightings."""
     p = FIT.get(cls)
     if p is None or len(pts) < 2:
         return None

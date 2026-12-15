@@ -2,7 +2,7 @@
 (training/parity.py): metric definitions on a hand-made log, a fixed panel,
 same seed -> same rows.
 
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m pytest training/tests -q
+    scripts/sim_env.sh .venv/bin/python -m pytest training/tests -q
 """
 import os
 
@@ -160,7 +160,6 @@ def test_same_seed_same_matches_whatever_the_process_count():
     assert not EG.same_rows(one[:1], other)[0]         # ... another match
 
 
-# -------------------------------------------------------------------- parity ---
 def test_parity_summary():
     def row(real, sim, cf, rcf, end, rend, by, rec, played, exact):
         return {"tag": "t", "side0": 0, "real": real, "sim": sim, "agree": int(real == sim),
@@ -184,8 +183,8 @@ def test_parity_summary():
     assert s["by_real_end"]["regulation_time"]["winner_agreement"]["n"] == 2
     assert s["by_real_end"]["king_down_in_regulation"]["winner_agreement"]["p"] == 1.0
     assert s["by_real_end"]["overtime_time"]["winner_agreement"]["k"] == 0
-    # Agreement over ALL matches is the headline; the old builder's denominator
-    # (matches the simulation decided) is reported next to it.
+    # Agreement over all matches is the headline; agreement over the matches the
+    # simulation decided is reported next to it.
     assert s["winner_agreement_sim_decided"]["n"] == 4 and "faithful" not in s
     rows[3]["sim"], rows[3]["agree"] = 0, 1                 # a simulated draw of a real draw
     rows[1]["sim"] = 0                                      # a simulated draw of a real win
@@ -263,7 +262,7 @@ def test_parity_runs_on_the_live_engine_and_is_reproducible():
         assert len(r["cards_for"]) == len(r["cards_against"]) == 8
     f = a["summary"]["faithful"]
     assert f["share_of_match"]["n"] == 12 and 0 < f["share_of_all_match_ticks"] <= 1
-    # An old convention stays selectable, on the same matches.
+    # Another convention stays selectable, on the same matches.
     tags = [r["tag"] for r in a["rows"]]
     b = P.parity(C.ENGINE, tags=tags, procs=1, convention="bc")
     assert (b["meta"]["timing"], b["meta"]["illegal"]) == ("bc", "force")
@@ -272,7 +271,6 @@ def test_parity_runs_on_the_live_engine_and_is_reproducible():
     assert (c["meta"]["illegal"], c["meta"]["max_wait"], c["meta"]["timing"]) == ("skip", 0, "clock0")
 
 
-# ------------------------------------------------- eval_panel's checkpoint load ---
 def test_eval_ghost_takes_its_convention_from_ghost():
     cv = EG.convention_of({})
     assert cv is G.CONVENTION
@@ -305,7 +303,7 @@ def test_eval_panel_refuses_a_checkpoint_it_cannot_load_whole(tmp_path):
     with pytest.raises(ValueError, match="not in the checkpoint"):
         EP._load(bad)
     if os.path.exists(BC) and obs_compat.IS_GEN2:
-        # A gen-1 checkpoint on gen-2 goes through the observation adapter, whole.
+        # An older-network checkpoint on the current engine goes through the observation adapter, whole.
         pol = EP._load(BC)
         assert isinstance(pol, obs_compat.Gen1Policy) and EP.dropped_tensors(pol, BC) == []
 

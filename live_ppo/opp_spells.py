@@ -1,78 +1,18 @@
-"""Opponent SPELL casts from YOLO spell sprites (+ the bodies some spells drop),
-fed into the same play stream as live_ppo/opp_plays.py's troop births.
+"""Opponent spell casts from YOLO spell sprites, fed into the opp_plays.py play stream.
 
-Why spells need their own path: YOLO's side head is unreliable on spell sprites
-(our own Log and Fireball read side 1 on most frames), sprites are short-lived
-(Zap/Arrows < 1 s), and a cast has no birth on the opponent's half. So the side
-is decided from what the opponent COULD have cast and from motion:
+Spells need their own path: YOLO's side head is unreliable on spell sprites (our own
+Log and Fireball read side 1 on most frames), sprites are short-lived, and a cast has
+no birth on the opponent's half. The side is decided from motion on the box centre
+(moving away from us: ours; toward us: theirs) and from what the opponent could have
+cast (a static card that is not in our deck is theirs; a static card of our deck is
+dropped). Tracks of one card close in time and space are one cast, and a thrown spell
+is one play from the King Tower to the ground.
 
-1. Tracks. Every spell detection (any side; class -> card through the engine
-   bindings, -ev1/-hero folded) joins a track of the same card when it is within
-   3 + SPEED * gap tiles of the track's last point and GAP_S seconds of it.
-2. Attribution, per track:
-   Motion is measured on the box CENTRE (continuous tiles via the detector's
-   ref_to_tile), not on the tile index (box bottom), which jumps toward us when
-   a Fireball's projectile box turns into the bigger explosion box.
-   - moving AWAY from us (y rises >= MOTION_TILES; our side is y = 0): ours.
-     Every opponent projectile and rolling spell travels toward us.
-   - moving TOWARD us (y falls >= MOTION_TILES): the opponent's.
-   - static (no motion either way):
-       * a card that is NOT in our deck: the opponent's (we cannot cast it);
-       * a card in our deck that rolls (engine roll_range > 0, e.g. The Log):
-         undecided -> dropped (a static Log fragment is as likely ours);
-       * a card in our deck that is targeted (Fireball): dropped too. A static
-         "Fireball" deep in our half was, on the labelled videos, an opponent
-         troop's deploy flash (Goblin Drill / Miner), not a Fireball.
-   Motion needs 3 sightings, or 2 in consecutive frames. A track whose class
-   is in our deck or rolls must show motion before it is emitted; others are
-   emitted on MIN_HITS hits, or on one hit of conf >= HI_CONF once the track
-   has ended. SKIP_CLASSES (Rage) are ignored: on the labelled videos every
-   one was a false sprite.
-3. One cast = one play. Once a card is emitted, another track of the same card
-   within REFRACT_S of the cast's last sighting is the same cast (lingering
-   spells flicker in and out of YOLO), unless it starts later than the spell
-   can last: engine delay + hits * tick interval + LIFE_SLACK_S after the
-   cast's first sighting (two Graveyards back to back on one tower), or lands
-   more than SAME_CAST_TILES from it (Barbarian Barrels down both lanes).
-   A THROWN spell (FLYING) is one play from the King Tower to the ground: its
-   cast is emitted while it still hangs over the tower, so the cast point then
-   follows the sprite, and the same card again within FLIGHT_S of the cast's
-   last sighting (the sprite found again down the field, or the goblins a
-   Goblin Barrel drops) is that throw landing, wherever it is. Before
-   2026-11-21 the landing had to be within SAME_CAST_TILES of the launch, so
-   every Goblin Barrel was two plays (live match 20261120-185026: 12 for 6).
-   Part of the evidence rules (5).
-4. Spell bodies. Barbarian Barrel's barbarian, Royal Delivery's recruit, Goblin
-   Barrel's goblins and Graveyard's skeletons are the spell, not a troop card:
-   `body_zones()` lists (classes, x, y, t_until) that the troop detector rejects
-   births in. Without a sprite, >= 2 goblin births at once deep in our half
-   (where the opponent cannot place troops) with no goblin spawner on the board
-   are inferred as a Goblin Barrel.
-
-5. Evidence rules (`evidence=True`, the default since 2026-11-19; constants and
-   their reasons at the top of OppSpellDetector, `evidence=False` is the reader
-   as described in 1-4). A cast needs STRONG evidence (flight toward us, or
-   STRONG_HITS sightings) unless its card already had a strong cast this match
-   (deck memory) or the spell is too short-lived to give that many; a spell
-   class that shows on a box another spell class holds is the same sprite
-   (the detector's NMS is class-agnostic) and makes no cast of its own unless it
-   persists; a thrown spell's fragments are one flight.
-
-6. Where a thrown spell is going (2026-11-22). A thrown track first seen over
-   their King Tower is fitted on every frame to the ballistic screen model of
-   live_ppo/spell_flight.py; once the side of the board it will land on is
-   known (posterior >= 0.9 on >= 3 sightings; Goblin Barrel: 0.3-0.45 s after
-   the first sighting) the estimate (landing point, impact time, side) is on
-   the cast's Play as `land` and keeps improving until the spell lands.
-   obs_tail.LiveTail shows it as the play's tile and as OPP_SPELLS. Classes
-   without a fit (Rocket, Arrows) have no `land`, and neither has an EVOLVED
-   Goblin Barrel (sightings read `goblin-barrel-ev1`: all early sightings of
-   the 5 evolved throws in the fit data, none of the 72 plain ones): it is two
-   barrels to mirrored tiles, which the detector boxes as one widening sprite
-   on the centre line, so its side is not knowable from the flight.
-
-Measured by live_ppo/eval/eval_spells.py (eval_plays.py --spells) and, for any
-detector weights, live_ppo/eval/opp_plays_ab.py.
+`body_zones()` lists where a troop birth is a spell's body (Barbarian Barrel's
+barbarian, Goblin Barrel's goblins, ...). With `evidence`, a cast needs strong
+evidence unless its card is already established this match, and spell classes read
+on the same sprite make one cast. A thrown track first seen over their King Tower is
+fitted to spell_flight.py's model, and the landing estimate is set as `Play.land`.
 """
 from __future__ import annotations
 
@@ -88,7 +28,7 @@ from opp_plays import REPO, E, Play, base_class, card_for_class
 from timebase import ticks_to_seconds
 
 sys.path.append(str(REPO / "video_dataset" / "detector"))
-from common import ref_to_tile  # noqa: E402  (the detector's own px -> tile map)
+from common import ref_to_tile  # noqa: E402  (the detector's own px-to-tile map)
 
 # Bodies a spell drops on the board, by spell class (YOLO body classes).
 SPELL_BODIES = {"barbarian-barrel": {"barbarian"}, "royal-delivery": {"royal-recruit"},
@@ -113,8 +53,7 @@ def _rolls(cid: int) -> bool:
 
 
 def _visible_s(cid: int) -> float:
-    """How long the spell's sprite stays on screen: the engine's spell life, plus
-    the ice a full freeze leaves on what it hit (Freeze; a slow leaves no sprite)."""
+    """How long the sprite stays on screen: spell life plus the ice a full freeze leaves."""
     oh = E.get_card_stats(cid)["base"].get("spell_on_hit") or {}
     ice = int(oh.get("ticks", 0)) if oh.get("type") == "freeze" and float(oh.get("slow_factor", 1.0)) == 0.0 else 0
     return _life_s(cid) + ticks_to_seconds(ice)
@@ -136,7 +75,7 @@ class SpellTrack:
     state: str = "new"                            # new -> emitted | merged | ours | dropped
     box: tuple | None = None                      # last box, reference px (evidence rules)
     mates: set = field(default_factory=set)       # tids of other-card tracks seen on the same sprite
-    relabel_of: set = field(default_factory=set)  # ... whose very box this track started on
+    relabel_of: set = field(default_factory=set)  # tids whose very box this track started on
     play: Play | None = None                      # the cast this track emitted or was merged into
     est: object | None = None                     # spell_flight.Estimate once the side is known
     est_t: float | None = None                    # when it became known
@@ -174,14 +113,11 @@ class OppSpellDetector:
     BODY_TILES = 3.5
     GOB_BIRTH_Y = 12         # inferred Goblin Barrel: goblins born at y <= this
     STEP_S = 0.5             # two sightings this close are consecutive frames (4 Hz + jitter)
-    # YOLO classes never emitted: every 'rage' track checked by hand on the
-    # labelled videos was something else (our placement circle, the pink deploy
-    # zone, our card-name text); see eval_spells.py --all-classes.
+    # YOLO classes never emitted: a `rage` box is mostly something else (our
+    # placement circle, the pink deploy zone, our card-name text).
     SKIP_CLASSES = frozenset({"rage"})
 
-    # ---- Evidence rules (2026-11-19), all behind `evidence` (False = the reader as
-    # it was). Each answers a cause read off the casts emitted on the dev sources
-    # (rec_dry1, vid_QD_1suWFNKo; every weak cast looked at as a crop).
+    # Evidence rules, all behind `evidence`.
     # A cast stands on its own with this many sightings: a sprite glitch (a
     # placement circle, smoke, a troop's head) lasts one or two frames.
     STRONG_HITS = 3
@@ -193,18 +129,14 @@ class OppSpellDetector:
     BLINK_S = 0.75
     # The detector's NMS is class-agnostic: one class per sprite per frame. A
     # different spell class on the same box within GAP_S is the same sprite read
-    # twice (dev: boxes of two spell classes never overlap > 0.5 in one frame, and
-    # overlap >= 0.7 in adjacent frames 100+ times), not a second cast.
+    # twice, not a second cast.
     SPRITE_IOU = 0.7
     # A sprite that persists under a new class on the very box the last class
-    # left is a relabel (dev, detector B: one 8 s Poison read as Earthquake,
-    # then Poison, then Clone, each for 2+ s, boxes >= 0.9 on all 27 hand-overs).
-    # Only for a card with no strong cast of its own yet this match: detector v2
-    # hands a Graveyard's box to the Poison laid over it just as tightly (dev
-    # vid_QD m1, 3 real Poisons), and there Poison was established long before.
+    # left is a relabel. Only for a card with no strong cast of its own yet this
+    # match: a real spell can be laid exactly over another one.
     RELABEL_IOU = 0.9
     # Thrown from the King Tower: the box crosses the arena in about a second,
-    # faster than the 3 + SPEED * gap gate, so one flight was cut into 2-3 casts.
+    # faster than the 3 + SPEED * gap gate allows.
     FLYING = frozenset({"arrows", "giant-snowball", "rocket", "goblin-barrel", "fireball"})
     # The opponent's King Tower (detector tiles): one sighting of a thrown spell
     # within LAUNCH_R of it is the projectile leaving, not a glitch.
@@ -214,11 +146,9 @@ class OppSpellDetector:
     # consecutive frames has landed: decide then, with the landing point.
     SETTLE_TILES = 1.0
     # One throw is one play. A thrown spell is in the air about 3 s from the
-    # King Tower to our back row (the six Goblin Barrels of live match
-    # 20261120-185026: goblins on the ground 2.8-3.3 s after the first
-    # sighting), and a card cannot come back to the hand that fast, so the same
-    # thrown card again within FLIGHT_S of its cast's last sighting is the same
-    # throw, at any distance. Behind `evidence` like the other thrown-spell rules.
+    # King Tower to our back row, and a card cannot come back to the hand that
+    # fast, so the same thrown card again within FLIGHT_S of its cast's last
+    # sighting is the same throw, at any distance.
     FLIGHT_S = 4.0
     # The in-flight estimate is refreshed until this long after the impact it
     # predicts (the explosion box still tells where a Fireball landed).
@@ -227,8 +157,7 @@ class OppSpellDetector:
     # Offline re-read: `own_casts` = [(t, card id)] of every spell WE cast, on the
     # clock of update(). A track of a card of our deck is then ours when one of our
     # casts of it falls OWN_BEFORE_S before to OWN_AFTER_S after its first sighting,
-    # and otherwise judged like a card we cannot cast (the "motion or nothing"
-    # rule exists only because live we cannot tell the two apart). None: live.
+    # and otherwise judged like a card we cannot cast. None when live.
     OWN_BEFORE_S = 5.0       # our decision up to this long before the sprite shows
     OWN_AFTER_S = 1.0
 
@@ -242,7 +171,7 @@ class OppSpellDetector:
         self.tracks: list[SpellTrack] = []
         self.casts: list[Play] = []
         self.dropped: list[tuple] = []
-        self.archive: list[SpellTrack] = []       # every decided track (eval / logs)
+        self.archive: list[SpellTrack] = []       # every decided track (for evals and logs)
         self._n = 0
         self._last_cast: dict[int, float] = {}       # card -> last sighting of its latest cast
         self._cast_t0: dict[int, float] = {}         # card -> first sighting of its latest cast
@@ -252,7 +181,6 @@ class OppSpellDetector:
         self._seen_troop_tids: set[int] = set()
         self._gob: list[tuple] = []
 
-    # -- tracks
     def _assoc(self, card, x, y, t):
         best = None
         for tr in self.tracks:
@@ -273,7 +201,6 @@ class OppSpellDetector:
                 return max(late, key=lambda tr: tr.last[0])
         return best[1] if best else None
 
-    # -- evidence rules
     def _group(self, tr: SpellTrack) -> list[SpellTrack]:
         """Every live track seen on the same sprite as `tr` (itself included)."""
         byid = {o.tid: o for o in self.tracks}
@@ -290,8 +217,7 @@ class OppSpellDetector:
         est = card in self.strong
         if n >= self.MIN_HITS:
             # a thrown spell flies in: two static sightings of one not yet
-            # established are not a cast (dev, detector B: 8 of 8 such Arrows
-            # were shards on the ground, the 1 Rocket a troop's head)
+            # established are not a cast (usually shards on the ground)
             if est or (_visible_s(card) < self.LINGER_S and cls not in self.FLYING):
                 return "opp"
             return "drop" if ended else None
@@ -319,7 +245,7 @@ class OppSpellDetector:
         # no class persisted: the sprite, named by its best-supported class
         # (an established card first), judged on all its sightings together
         best = max(g, key=lambda o: (o.card in self.strong, sum(p[3] for p in o.pts)))
-        if best.state != "new":                  # ... which was already turned down
+        if best.state != "new":                  # the best class was already turned down
             for o in cand:
                 self._verdict[o.tid] = "fold"
             return self._verdict.pop(tr.tid)
@@ -351,13 +277,13 @@ class OppSpellDetector:
         if moved and dy >= self.MOTION_TILES:
             return "ours"
         flight = moved and dy <= -self.MOTION_TILES
-        if tr.card in self.own or _rolls(tr.card):           # as before: motion or nothing
+        if tr.card in self.own or _rolls(tr.card):           # motion or nothing
             if flight:
                 return "opp"
             if self.own_casts is None:
                 return "drop" if ended else None
             if tr.card in self.own and self._our_cast(tr):   # offline: our casts are known
-                # ... but not on first sight: theirs, thrown as ours leaves, flies toward us
+                # wait for the track to end: theirs, thrown as ours leaves, flies toward us
                 return "ours" if ended else None
         if tr.cls in self.FLYING and not ended and t - tr.last[0] <= self.STEP_S:
             a, b = tr.pts[-2] if n >= 2 else None, tr.pts[-1]
@@ -457,7 +383,7 @@ class OppSpellDetector:
         return out
 
     def _flight(self, tr: SpellTrack, t: float) -> None:
-        """Refresh a thrown track's landing estimate (rule 6)."""
+        """Refresh a thrown track's landing estimate."""
         if tr.est_done or tr.cls not in SF.FIT or tr.state in ("ours", "dropped"):
             return
         if not SF.from_launch(tr.first[6], tr.first[5]) or \
@@ -466,7 +392,7 @@ class OppSpellDetector:
             return
         if 2 * tr.n_ev > len(tr.pts):
             if tr.est is None:
-                return                  # an evolved throw (two barrels): no one side
+                return                  # an evolved Goblin Barrel throws two barrels: no one side
         e = SF.estimate(tr.cls, [(q[0], q[6], q[5]) for q in tr.pts])
         if e is not None and (e.known or tr.est is not None):
             if tr.est is None:
@@ -475,11 +401,12 @@ class OppSpellDetector:
 
     @staticmethod
     def cast_point(tr: SpellTrack):
-        """Where the spell was placed, in continuous tiles: a rolling spell's
-        first box centre (it rolls on from there), any other spell's last box
-        centre (a projectile flies in from the king tower and stays where it
-        lands). Box centre, not the tile index: the index is the box bottom,
-        which for an area spell is a radius short of where it was aimed."""
+        """Where the spell was placed, in continuous tiles.
+
+        A rolling spell's first box centre, any other spell's last box centre. The
+        tile index is the box bottom, which for an area spell is a radius short of
+        where it was aimed, so the centre is used.
+        """
         pt = tr.first if _rolls(tr.card) else tr.last
         return (round(pt[6], 2), round(pt[5], 2))
 
@@ -517,7 +444,6 @@ class OppSpellDetector:
         self._cast_play[card] = p
         return p
 
-    # -- bodies
     def body_zones(self, t: float):
         """(body classes, x, y) where a troop birth at time t is a spell's body."""
         out = []

@@ -1,25 +1,17 @@
 """Current meta decks from the official Clash Royale API (developer.clashroyale.com).
 
-Fetch (run where the key's allowlisted IP is, i.e. balerion; stdlib only):
+    python3 training/meta_decks_api.py fetch --players 1000 --out meta_api_raw.json   # stdlib only
+    .venv/bin/python training/meta_decks_api.py map meta_api_raw.json                 # needs the engine
 
-    python3 training/meta_decks_api.py fetch --players 1000 --out meta_api_raw.json
+fetch runs on a machine whose IP the API key allows. It reads the battle logs of the top global Path of
+Legends players and counts both decks of every ranked or ladder 1v1 battle. A deck is its 8 cards with the
+in-deck form (evolutionLevel 1 = Evolution slot, 2 = Hero slot).
 
-  Top Path of Legends players (global, current season) -> each player's battle log
-  -> every Path of Legends / Ladder battle -> both decks. A deck is its 8 cards with
-  the in-deck form: the API's evolutionLevel is 1 for a card in an Evolution slot,
-  2 for a card in a Hero slot. Output: unique decks with their counts.
+map writes data/decks/meta_api_pool.json in the il_replay_pool.json schema, which training/opponents.py
+merges into the training pool. Decks with a card the engine lacks are listed in "skipped". An Evo or Hero
+form the engine lacks falls back to the base card and the deck is marked "substituted".
 
-Map (run here; needs the engine):
-
-    .venv/bin/python training/meta_decks_api.py map meta_api_raw.json
-
-  -> data/decks/meta_api_pool.json, in the il_replay_pool.json schema, which
-  training/opponents.py merges into the training pool. Decks with a card the engine
-  does not have are listed in "skipped" with the card. An Evo or Hero form the engine
-  lacks falls back to the base card, and the deck is marked "substituted" (as in
-  il_replay_pool.json).
-
-The token is read from $CR_API_TOKEN or ~/.config/cr_api/token; it is never logged.
+The token is read from $CR_API_TOKEN or ~/.config/cr_api/token and never logged.
 """
 from __future__ import annotations
 
@@ -141,7 +133,7 @@ def _slot_order(cards):
 
 def map_pool(a):
     here = os.path.dirname(os.path.abspath(__file__))
-    # CR_ENGINE_PY points at another engine build's python_ai (a scratch tree).
+    # CR_ENGINE_PY points at another engine build's python_ai.
     sys.path.insert(0, os.environ.get("CR_ENGINE_PY", os.path.join(here, "..", "engine", "python_ai")))
     from deck import _lookup  # noqa: PLC0415
 

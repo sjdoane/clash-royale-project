@@ -1,11 +1,8 @@
-"""live_ppo/ability_button.py: the Hero ability button reader and its tap point.
+"""Tests for live_ppo/ability_button.py: the Hero ability button reader and its tap point.
 
-    .venv/bin/python -m pytest -q live_ppo/eval/test_ability_button.py
-
-The reader must fail closed: anything it does not recognise is not "ready".
-The tap point must sit on the button and nowhere near a card, the emote button
-or the tray. The frames used are our own recorded matches (the same ones the
-templates and labels came from); none of the held-out recordings is read here.
+The reader fails closed (anything unrecognised is not ready), and the tap point sits
+on the button, clear of the cards, the emote button and the tray. Frames come from
+our own recorded matches; held-out recordings are not read.
 """
 from __future__ import annotations
 
@@ -43,7 +40,6 @@ def labelled(key):
     return REPO / e["frames"], out
 
 
-# ---- fail closed ---------------------------------------------------------
 @pytest.mark.parametrize("bad", [
     None,
     "not an image",
@@ -71,7 +67,7 @@ def test_flat_and_noise_frames_are_never_ready():
 def test_a_missing_template_file_reads_unknown_not_ready(tmp_path):
     with pytest.raises(Exception):
         AB.Templates(tmp_path / "nope.npz")
-    # read() itself swallows any error and says unknown
+    # read() catches any error and returns unknown
     class Broken:
         def __getattr__(self, k):
             raise RuntimeError("no templates")
@@ -80,8 +76,7 @@ def test_a_missing_template_file_reads_unknown_not_ready(tmp_path):
 
 
 def test_colour_alone_is_not_ready():
-    """The ready button pasted 12 px off its place: the colours are all there,
-    the template is not, so it must not read ready."""
+    """A ready button shifted 12 px keeps its colours but fails the template, so it is not ready."""
     im = frame(M185, 1600)
     assert AB.read(im).ready
     x0, y0, x1, y1 = AB.BOX
@@ -92,7 +87,6 @@ def test_colour_alone_is_not_ready():
     assert not AB.read(dimmed).ready
 
 
-# ---- labelled frames -----------------------------------------------------
 def test_states_on_frames_whose_look_is_unambiguous():
     for n in (1300, 1600, 1620, 1970):
         assert AB.read(frame(M185, n)).state == AB.READY, n
@@ -106,10 +100,9 @@ V4S = REPO / "runs" / "live" / "vid_4s1o1sk-hPM"      # a training video, not on
 
 
 def test_the_pressed_button_reads_used_and_never_ready():
-    """The navy look after a press, from the one video it was taken from: the
-    steady button (gold share 0.38-0.40), the frames where the turret is drawn
-    small (0.14-0.29) and the frame the press lands on. The bot has never
-    pressed the button live, so there is no frame of ours to test."""
+    """The navy pressed look reads used: steady, with the turret drawn small, and on the press frame.
+
+    Frames come from a training video, since no recording of ours has a press."""
     for n in (2130, 2400, 37785, 45990, 73650, 115680, 5070, 37800):
         r = AB.read(frame(V4S, n))
         assert r.state == AB.USED and r.present and not r.ready, (n, r)
@@ -118,8 +111,7 @@ def test_the_pressed_button_reads_used_and_never_ready():
 
 
 def test_a_dark_ring_without_the_grey_badge_is_not_used():
-    """Our own recordings, where the button was never pressed: no frame of the
-    two matches may read `used`."""
+    """No frame of our recordings, where the button was never pressed, reads used."""
     for d in (M185, M093):
         if not d.exists():
             pytest.skip(f"recording missing: {d}")
@@ -129,8 +121,7 @@ def test_a_dark_ring_without_the_grey_badge_is_not_used():
 
 @pytest.mark.parametrize("key", ["live_20261120-185026", "live_20261120-093139"])
 def test_no_frame_labelled_other_than_ready_passes_the_two_frame_rule(key):
-    """Every third labelled frame plus every frame within 6 of a change of
-    label (the appear / fade / die transitions, where a wrong ready would be)."""
+    """Checks every third labelled frame plus every frame within 6 of a label change."""
     d, lab = labelled(key)
     if not d.exists():
         pytest.skip(f"recording missing: {d}")
@@ -159,10 +150,9 @@ def test_no_frame_labelled_other_than_ready_passes_the_two_frame_rule(key):
             if lab[f] != "R":
                 wrong.append(f)
     assert wrong == []
-    assert ready > 20          # and the rule does pass real ready frames
+    assert ready > 20          # the rule still passes real ready frames
 
 
-# ---- the time rule -------------------------------------------------------
 R, C, A = AB.Reading(AB.READY), AB.Reading(AB.CHARGING), AB.Reading(AB.ABSENT)
 
 
@@ -207,7 +197,6 @@ def test_a_stale_ready_is_not_ready_now():
     assert not f.ready and not f.ready_now(1.1) and f.state == AB.UNKNOWN
 
 
-# ---- the tap point -------------------------------------------------------
 def test_tap_point_is_the_button_centre_in_display_space():
     assert AB.tap_display() == (619, 996)
     px, py = AB.tap_frame_px()
@@ -216,9 +205,7 @@ def test_tap_point_is_the_button_centre_in_display_space():
 
 
 def test_tap_point_is_on_the_button_in_recorded_ready_frames():
-    """The pixel the tap lands on is light blue or gold (the button's face) in
-    ready frames of both recorded matches, and the pixels around it at the
-    reach of a few px of error are still inside the disc."""
+    """The tap pixel lies on the lit button face in ready frames, with 8 px of margin inside the disc."""
     px, py = AB.tap_frame_px()
     for d, n in ((M185, 1300), (M185, 1600), (M185, 1970)):
         im = frame(d, n)
@@ -256,9 +243,10 @@ def test_any_other_point_is_refused(x, y):
 
 
 def test_tap_goes_through_the_arena_band_of_the_geometry():
-    """wda_actuator.points -> IosGeometry.to_points picks the arena or the tray
-    mapping by the frame row; the ability tap must use the arena's (the tray
-    band can be offset on a tall phone), and land where the button is drawn."""
+    """The ability tap uses the arena mapping of IosGeometry, not the tray one.
+
+    IosGeometry.to_points picks the mapping by frame row, and the tray band can be
+    offset on a tall phone."""
     from capture.wda import SPLIT, IosGeometry
     x, y = AB.tap_display()
     fx, fy = x / AB.DISPLAY_W, y / AB.DISPLAY_H
@@ -271,14 +259,11 @@ def test_tap_goes_through_the_arena_band_of_the_geometry():
 
 @pytest.mark.parametrize("scale", [0.5, 0.6, 0.8, 0.9, 1.1, 1.25, 1.6, 2.0])
 def test_a_resampled_window_never_reads_a_wrong_state(scale):
-    """The capture hands the loop a 549x976 frame cut from the Mirroring window
-    (326x720 points in every recorded run). A window of another size means
-    another resampling blur. Simulated here by a round trip through a frame
-    `scale` times as large: the reader may answer `unknown` (measured: a ready
-    button's template distance goes from 1.0-1.4 to 4.6-13.3, across the 6.0
-    limit), but never the wrong state, and never ready for a button that is not.
-    So at another window size the ability is not pressed; it is never pressed
-    wrongly. The tap is a fraction of the frame and does not move."""
+    """A frame resampled from another window size reads the right state or unknown, never a wrong one.
+
+    The capture cuts a 549x976 frame from the Mirroring window; another window size
+    means another resampling blur, simulated by a round trip through a frame `scale`
+    times as large."""
     for n, want in ((1300, AB.READY), (1600, AB.READY), (1970, AB.READY), (360, AB.CHARGING),
                     (840, AB.CHARGING), (600, AB.ABSENT)):
         im = frame(M185, n)

@@ -1,5 +1,5 @@
 {
- "about": "Case 2 of the simulator demo: one Goblin Barrel push from a live test match (2026-11-25), as card plays (engine tiles and ticks) and the board at the window start. No player data. start_hand is our elixir and hand read from the screen at 147.8 s.",
+ "about": "One Goblin Barrel push from a live test match, as card plays (engine tiles and ticks) and the board at the window start. No player data. start_hand is our elixir and hand at the window start.",
  "id": "case2_goblin_barrel",
  "t0": 143.38,
  "t1": 174.38,

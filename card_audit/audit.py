@@ -14,7 +14,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-# CR_ENGINE_PY points at another engine build's python_ai (a scratch tree).
+# CR_ENGINE_PY can point at another engine build's python_ai.
 ENGINE_PY = os.environ.get("CR_ENGINE_PY", os.path.join(ROOT, "engine", "python_ai"))
 sys.path.insert(0, ENGINE_PY)
 import clash_royale_env as cre  # noqa: E402
@@ -28,13 +28,11 @@ TOL = 0.02
 GROUP_A = [125, 168, 129, 15, 40, 72, 33, 7,   # the deck
            24, 6, 25,                          # base versions of its Evo/Hero cards
            140, 144, 175]                      # alternatives
-# Derived from the engine, never copied: a new Evolution or Hero id is picked
-# up without an edit here.
+# Read from the engine so new Evolution or Hero ids need no edit here.
 EVOLUTION_IDS = tuple(cre.get_evolution_card_ids())
 HERO_IDS = tuple(i for i in sorted(cre.get_all_card_ids()) if cre.get_card_info(i)["is_hero"])
 
 
-# ---------------------------------------------------------------- parsing --
 def num(text):
     """First number in a wiki cell; a parenthesised number wins
     ('Medium (60)' -> 60, 'Melee: Short (0.5)' -> 0.5)."""
@@ -106,13 +104,13 @@ NOT_COMPARABLE = {
     (133, "count"): "wiki counts 15 Skeletons; engine adds the General as a 16th body",
     (164, "cost"): "Mirror costs the mirrored card + 1; no fixed cost",
     (180, "cost"): "Mirror costs the mirrored card + 1; no fixed cost",
-    # Patches 0014-0019: the engine follows newer official notes than the table.
+    # The engine follows newer official balance notes than the table.
     (84, "damage"): "table stale: official 26 Aug 2026 notes set 184; engine follows the notes",
     (176, "damage"): "table stale: official 19 Oct 2026 notes set 153 (from 168); engine follows the notes",
     (174, "damage"): "OPEN: Hero page 232 vs base Barbarian Barrel page 215; engine keeps the base value",
     (174, "crown_tower_damage"): "OPEN: Hero page 116 vs base 108; engine keeps the base value",
     (178, "damage"): "Evolution page's Damage cell repeats its Spear Damage (220); base page swing is 384",
-    (166, "shield_hp"): "512 is the Triumphant Taunt ability shield (patch 0018), not a base shield",
+    (166, "shield_hp"): "512 is the Triumphant Taunt ability shield, not a base shield",
     (165, "hp"): "two forms; wiki row is the other form (TODO)",
     (165, "damage"): "two forms; wiki row is the other form (TODO)",
     (165, "range"): "two forms; wiki row is the other form (TODO)",
@@ -162,7 +160,6 @@ def pct_changes(history, stat_words, since_year=2025):
     return res
 
 
-# ------------------------------------------------------------- comparing --
 def rel_diff(e, w):
     if w == 0:
         return 0.0 if e == 0 else 1.0
@@ -293,7 +290,6 @@ def wiki_inconsistencies(entry):
     return out
 
 
-# ------------------------------------------------------------------ groups --
 def meta_ids(base_by_name):
     meta = json.load(open(META))
     ids = set()
@@ -324,61 +320,6 @@ def nav_live_variants(wiki):
         if "(Hero)" in item:
             hero.add(nm)
     return evo, hero
-
-
-# -------------------------------------------------------------------- main --
-MECHANICS = """\
-## Mechanics missing or wrong
-
-Status is after patch 0003. "Fixed" means implemented in the engine;
-"TODO" means listed only.
-
-Group (a), our deck. All of these were implemented:
-- **Hero Musketeer, Trusty Turret.** Fixed: turret 1536 HP, 140 damage at a
-  0.5 s hit speed, range 4.0, air and ground, 10 s lifetime, 2 s deploy.
-  It lands 3 tiles forward after a 1 s delay, with 204 landing damage, and
-  the ability can be used once per deployment (it was a 22 s cooldown).
-  - Before: 200 HP, 90 damage, spawned at her feet, 220-tick cooldown, no limit.
-  - The wiki's 721 turret HP is a typo: 153.6 HP lost per second over 10 s is 1536.
-  - Not on the wiki: the landing radius (2.0 assumed) and whether she pauses
-    during the delay (she does not in the engine).
-- **Evolved Cannon, deploy barrage.** Fixed: 9 impacts of 304 (89 to Crown
-  Towers), radius 2, knockback 1.0.
-  - Before: the barrage never fired (the building factory never called the
-    deploy-burst code), and it was one 202-damage burst.
-  - Assumed: two rows (5 + 4) across the arena in front of the Cannon. The
-    12/2025 -8% may not be reflected in the wiki table's 304.
-- **Ice Spirit and Evolved Ice Spirit.** Fixed: the hit now splashes (1.5,
-  evolved 2.0) and freezes every splash victim, not only the primary target
-  (`CardStats::withSplashOnHit`); freeze 1.1 s (was 1.0 s). HP stays 215, the
-  table value (L1 83 x 2.585).
-- **Ice Golem.** Fixed: damage and death damage 92 (was 84); death nova slows
-  30% for 2.5 s (was 35% for 3 s).
-- **Hero Ice Golem.** Fixed: range 1.2; Snowstorm single use, 1 s start delay,
-  final blast slows rather than stuns. Its 84 damage follows the Hero page.
-- **Evolved Skeletons.** Fixed: every spawned Evolved Skeleton now also
-  multiplies (before only the three original ones did); cap 8 alive.
-- **Fireball and The Log.** Fixed: Crown Tower damage 159 and 35 (was full).
-- **First-hit speed.** TODO: no general first-hit delay in the engine.
-
-Groups (b) and (c), numbers fixed in patch 0003 (each line commented in
-`CardRegistry.h` with its wiki page): Crown Tower damage for 13 spells; building
-lifetimes (Tesla 25 s, Goblin Cage 20 s, Goblin Drill 10 s, Elixir Collector
-110 s; `CardStats::withLifetime`, every building was 30 s); deploy times (Golem
-3 s, Princess 1.2 s, X-Bow and Mortar 3.5 s); Mortar hit 4.7 s (History);
-splash radii (Bomber, Valkyrie, Dark Prince, Sparky, Princess, Witch, Heal
-Spirit, Mortar); speed tiers, ranges, hit speeds, HP and damage; costs (Void,
-Monk 5); 9 Evolutions to 1 cycle.
-
-Groups (b) and (c), mechanics listed as TODO only:
-- Hero Knight's 512 shield on Triumphant Taunt.
-- Void: the 4/8/2026 rework beyond its cost (hit speed and tier damage).
-- Goblin Curse damage amplification and slow; Earthquake's building bonus.
-- Spirit Empress's second form and Goblinstein's Doctor (two-unit cards).
-- Knockback on most spells and deploy effects; projectile travel time.
-- Bomber, Mortar and other splash shots apply splash at the target, not at a
-  thrown landing point.
-"""
 
 
 def main():
@@ -416,7 +357,6 @@ def main():
     with open(OUT_JSON, "w") as f:
         json.dump({str(k): dict(v, group=group(k)) for k, v in results.items()}, f, indent=1)
 
-    # ---- markdown
     def label(cid):
         r = results[cid]
         tag = " (Evolution)" if cid in EVOLUTION_IDS else ""
@@ -428,8 +368,7 @@ def main():
              "`clash_royale_env.get_card_stats`. A mismatch is a relative difference "
              f"over {TOL:.0%}. *Explained* rows are cases where the table predates a "
              "dated History change and the engine already matches the post-change "
-             "value; these are not counted.", "",
-             "Values are shown **after patch 0003** unless the section says *before*.", ""]
+             "value; these are not counted.", ""]
     for g, title in (("a", "Group (a): our deck, its base cards and the alternatives"),
                      ("b", "Group (b): cards in meta_decks.json"),
                      ("c", "Group (c): everything else")):
@@ -470,32 +409,6 @@ def main():
                                 if not isinstance(r['engine'], bool)))
                      + (f" ([wiki]({e.get('url')}))" if e else ""))
     lines.append("")
-
-    before_path = os.path.join(HERE, "audit_results_before.json")
-    if os.path.exists(before_path):
-        before = json.load(open(before_path))
-        lines += ["## Before patch 0003: every mismatch found", "",
-                  "Snapshot `card_audit/audit_results_before.json`, taken on the unpatched "
-                  "engine (patches 0001 and 0002 only). *After* is the engine value now; "
-                  "rows whose *after* still differs are explained in the notes above "
-                  "(not comparable) or listed as TODO.", ""]
-        for g in "abc":
-            rows = [(int(c), k, r) for c, k in before.items() if k.get("group") == g
-                    for r in k.get("rows", []) if r["status"] == "mismatch"]
-            rows.sort(key=lambda x: x[0])
-            lines += [f"### Group ({g}): {len(rows)} mismatches before", "",
-                      "| card | field | engine before | wiki | after | source |", "|---|---|---|---|---|---|"]
-            for c, k, r in rows:
-                now = next((x for x in results.get(c, {}).get("rows", []) if x["field"] == r["field"]), None)
-                nv = now["engine"] if now else None
-                nv = f"{nv:g}" if isinstance(nv, float) else nv
-                after = "fixed" if now is None else (f"{nv}" + (f" ({now['status']})" if now["status"] != "mismatch" else " (TODO)"))
-                ev = r["engine"]
-                ev = f"{ev:g}" if isinstance(ev, float) else ev
-                lines.append(f"| {k['name']} [{c}] | {r['field']} | {ev} | {r['wiki']:g} | {after} | [{k['page']}]({k['url']}) |")
-            lines.append("")
-
-    lines.append(MECHANICS)
 
     evo_live, hero_live = nav_live_variants(wiki)
     evo_engine = {cre.get_card_info(i)["name"] for i in EVOLUTION_IDS}

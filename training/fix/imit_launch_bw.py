@@ -1,17 +1,12 @@
-"""build/imit_launch.py plus CR_IMIT_BADWHAT=1 (imit_timing agent, 2026-11-26; C5 only).
-
-imit_launch.py is NOT changed (C3 / C4 of the running queue call it): this file patches one more thing in this
-process and then runs imit_launch.py as __main__, which applies CR_IMIT_INFLIGHT / BADKEEP / AFFORD as before.
+"""imit_launch.py plus CR_IMIT_BADWHAT=1.
 
   CR_IMIT_BADWHAT=1  (needs CR_IMIT_BADKEEP=1) a kept bad play (t_when 1, t_w_slot >= 0, t_w_tile -1: the only
-                     positive WHEN rows with no tile, see delay_diag/test_badwhat.txt) also counts as a WHAT row
-                     with the person's slot (t_w_slot). WHERE still skips it (tile -1): bc_train.forward_losses
-                     is wrapped; the original runs unchanged and only parts["what"] (and the total, by
-                     W["what"] * the difference) are recomputed over  legal | legal_badwhat. Rows the
-                     affordability mask blocks are dropped like any WHAT row (bc_train.py:436).
-                     Only with what_on_when (bc_train's default; a WHEN-positive row is a WHAT row).
-With CR_IMIT_BADWHAT unset this is imit_launch.py exactly (nothing patched here).
-Writes runs/bc3/NAME/imit_badwhat.json. Spawn children import this file as __mp_main__: all under the guard."""
+                     positive WHEN rows with no tile) also counts as a WHAT row with the person's slot. WHERE
+                     still skips it. bc_train.forward_losses is wrapped: the original runs unchanged and only
+                     parts["what"] and the total are recomputed over legal | legal_badwhat. Rows the
+                     affordability mask blocks are dropped like any WHAT row. Only with what_on_when.
+With CR_IMIT_BADWHAT unset this is imit_launch.py exactly. Writes runs/bc3/NAME/imit_badwhat.json.
+Spawn children import this file as __mp_main__, so everything runs under the main guard."""
 import os
 import runpy
 import sys
@@ -29,7 +24,7 @@ def badwhat_rows(batch, mask, hs):
 
 
 def make_forward_losses(orig, B, log_every=0):
-    """log_every > 0: print the running WHAT-row counts (today's rows, + kept bad plays) every log_every calls."""
+    """log_every > 0: print the running WHAT-row counts (normal rows, kept bad plays) every log_every calls."""
     import torch.nn.functional as F
     cnt = {"calls": 0, "what_today": 0, "what_badwhat": 0}
 

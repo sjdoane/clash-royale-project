@@ -218,7 +218,6 @@ class NetV3(MicroRoyaleNet):
         self.set_sampling()
         self.when_internal = False
 
-    # ------------------------------------------------------------- knobs ---
     def set_ability_slots(self, slots):
         """Engine slots (1 and / or 2) of the current deck's Champions / Heroes.
         Routing only: the weights do not depend on it."""
@@ -260,7 +259,6 @@ class NetV3(MicroRoyaleNet):
         if value is not None:
             raise AttributeError("NetV3 owns its ability heads")
 
-    # ---------------------------------------------------------- features ---
     def tail_features(self, obs):
         """(B, T) tail features; zeros without a tail or with use_tail=False."""
         if not self.use_tail or obs.shape[1] < self.obs_dim:
@@ -313,7 +311,6 @@ class NetV3(MicroRoyaleNet):
         a = self.hand_embed_dim
         return self.cycle_id_head(cycle_feat[..., a:a + CYCLE_BRANCH_DIM])
 
-    # -------------------------------------------------------------- heads ---
     def _slot_scores(self, scorer, head_in):
         a = self.hand_embed_dim
         emb = head_in[..., -self.skip_dim:-self.skip_dim + a].reshape(
@@ -454,7 +451,6 @@ class NetV3(MicroRoyaleNet):
         return card_logits, place, value, a1, a2, (hx, cx)
 
 
-# --------------------------------------------------------------- helpers ---
 def new_net_v3(device="cpu", **cfg):
     return NetV3(**cfg).to(device)
 

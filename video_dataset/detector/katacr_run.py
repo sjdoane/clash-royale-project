@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 
 import cv2
 import numpy as np

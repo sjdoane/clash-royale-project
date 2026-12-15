@@ -1,9 +1,8 @@
 """--forced-lane: where a --leak-floor forced play may be placed (live_ppo/driver.py; default OFF).
 
-The leak floor (--leak-floor, v3 checkpoints) forces the WHEN coin to "play" at a full bar; which
-card and which tile are still the net's own draws. In the 2026-11-27 afternoon session
-(runs/live/20261127-115232; runs/live_1127pm/AUDIT.md E17 and E29) forced plays went into the lane
-away from the threat. With --forced-lane, and only on a decision the leak floor forced:
+The leak floor (--leak-floor, v3 checkpoints) forces the WHEN coin to "play" at a full bar; the
+card and tile are still the net's own draws, and a forced play can go into the lane away from the
+threat. With --forced-lane, and only on a decision the leak floor forced:
 
   threat   an enemy unit on our half or in the river: a non-zero cell of the observation's
            enemy unit-count channel (ClashRoyaleEnv.CH_COUNT + 1) on a row whose centre is below
@@ -14,20 +13,17 @@ away from the threat. With --forced-lane, and only on a decision the leak floor 
            to that lane's own Princess Tower position (3, 6) or (14, 6); a tie goes left.
            Whether that tower still stands is not read.
   region   with a threat: that lane's half of the width (left x 0-8, right x 9-17) on rows
-           0-17. With no threat: "behind the King", rows below the King's centre row
-           (y < 2.5, rows 0-2) within KING_HALF_SPAN columns of the centre (x 5-12).
+           0-17. With no threat and RESTRICT_NO_THREAT: "behind the King", rows below the
+           King's centre row (y < 2.5, rows 0-2) within KING_HALF_SPAN columns of the centre.
   apply    the driver ANDs the region with the actuator's tappable rows and, for the card the
            net drew, with that card's own legal cells (the live loop's third mask, pocket cells
            included). The net's placement logits are then sampled over what is left, so the
            distribution inside the region is the net's own, renormalised. If nothing is left
            for the drawn card, the card keeps its unrestricted cells ("fallback" in the log).
 
-No new policy logic: the WHEN coin, the card and the logits are the net's. The option only
-removes cells. Geometry comes from the engine bindings (perception/geometry.load_geometry,
-ARENA_CENTER_X, CH_COUNT); nothing here holds a second copy of an engine constant except
-KING_HALF_SPAN, which is this option's own choice.
-
-Pure numpy, no engine import at module level, so tests build a Layout by hand.
+The option only removes cells; the WHEN coin, the card and the logits are the net's. Geometry
+comes from the engine bindings (perception/geometry.load_geometry, ARENA_CENTER_X, CH_COUNT).
+No engine import at module level, so tests build a Layout by hand.
 """
 
 from __future__ import annotations
@@ -37,14 +33,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-#: 2026-11-27 coordinator: False = with no threat the forced play is NOT restricted (driver keeps the
-#: policy's own placement); True = the original behaviour (behind the King).
+#: False: with no threat the forced play is not restricted (the policy's own placement);
+#: True: with no threat it goes behind the King.
 RESTRICT_NO_THREAT = False
 
 #: columns either side of the King's centre that count as "behind the King" (x 5-12 with the
-#: centre at 8.5). The gen2_l engine opens row 0 at x 6-11 and rows 1-2 at x 5-6 / 11-12 to every
-#: troop and spell of the 2.6 deck, and rows 1-2 at x 5 / 12 to the Cannon. On the iPhone geometry
-#: all 612 cells are tappable (live.log of 20261127-115232); where row 0 is not, rows 1-2 remain.
+#: centre at 8.5). The engine opens only part of rows 0-2 there to each card; where row 0 is
+#: not legal, rows 1-2 remain.
 KING_HALF_SPAN = 3.5
 
 

@@ -1,22 +1,19 @@
-"""Shared harness for the exact-situation fidelity study (a copy for demo/: simrun.py replays a scenario).
-The live-match readers below need the private recordings of runs/live; the demo uses only the scenario
-replay (simrun.run) and OUR_DECK.
+"""Shared helpers for replaying recorded live situations in the engine (simrun.py replays a scenario).
 
+The demo uses only the scenario replay (simrun.run) and OUR_DECK. The Match reader needs the private
+recordings under runs/live.
 
-Real side: one recorded live match -> match clock, per-frame detections in ENGINE coordinates,
-our own plays (exact tile, tap time), the re-read opponent plays (draft), tower health series.
-Clock: match second = raw.yolo "t" - J["clock"]["c"]   (J = runs/live/<run>/reread/m<k>.json).
-Own plays: plays.json "t" is in the latency time base; latency cap - yolo t is one constant per
-session (0.5 ms spread), so match second = plays.t - OFF[session] - c.
+Clock: match second = raw.yolo "t" - J["clock"]["c"], with J = runs/live/<run>/reread/m<k>.json.
+plays.json "t" is in the latency time base; latency cap - yolo t is one constant per session, so
+match second = plays.t - session_offset(run) - c.
 
-Coordinates: engine x 0..17, y 0..33 (team 0 at the bottom, cell index = cell centre).
-Detector boxes are in ref px; unit_tracker.ground_point(d, kind) gives the detector-grid ground point
+Coordinates: engine x 0..17, y 0..33 (team 0 at the bottom, cell index = cell centre). Detector
+boxes are in reference pixels; unit_tracker.ground_point(d, kind) gives the detector-grid ground point
 (18 x 32, y = 0 our side); row_cont() maps the 32 visual rows to the engine's 34 (tower-anchored),
-then CAL (fitted by cal_fit.py on our own plays with known engine tiles) removes the remaining bias.
+and the optional cal.json, fitted on our own plays with known engine tiles, removes the remaining bias.
 """
 import gzip
 import json
-import math
 import os
 import sys
 
@@ -116,7 +113,6 @@ class Match:
         self.wall = self.J["wall"]
         self.off = session_offset(self.run)
 
-    # -- frames ------------------------------------------------------------------------------
     def frames(self, t0=None, t1=None):
         """[(frame, match t, dets)] of this match (optionally t0 <= t <= t1)."""
         key = (self.run, self.m)
@@ -140,7 +136,6 @@ class Match:
     def frame_path(self, frame):
         return os.path.join(self.dir, "raw", f"f{frame:06d}.jpg")
 
-    # -- plays ---------------------------------------------------------------------------------
     def own_plays(self):
         """Our plays from plays.json: card, engine tile (x, y), t_issue / t_tap_end in match seconds."""
         P = json.load(open(os.path.join(self.dir, "plays.json")))
@@ -167,7 +162,6 @@ class Match:
                         "xy": [float(x), row_cont(float(y))], "kind": p.get("kind")})
         return out
 
-    # -- towers --------------------------------------------------------------------------------
     RR_KEYS = ["own_king", "own_princess_left", "own_princess_right", "opp_king", "opp_princess_left",
                "opp_princess_right"]
 

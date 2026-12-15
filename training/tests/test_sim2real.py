@@ -4,7 +4,7 @@ actor's observation or action, episodes replay from their seed, the reward and
 the privileged vector keep seeing the true state, and the layer reads from the
 engine only what the live driver has.
 
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m pytest training/tests/test_sim2real.py -q
+    scripts/sim_env.sh .venv/bin/python -m pytest training/tests/test_sim2real.py -q
 
 Needs the ghost cache (data/ghost/v1); the pool / eval tests also the
 checkpoints their own test files need. Skipped without them.
@@ -96,7 +96,6 @@ def _same(a, b):
     return len(a) == len(b) and all(np.array_equal(x, y) for x, y in zip(a, b))
 
 
-# ----------------------------------------------------------------- config ---
 def test_config_presets_switches_and_refusals():
     assert S.load_config(None) is None and S.load_config("") is None and S.load_config(False) is None
     c = S.load_config("v1")
@@ -119,7 +118,6 @@ def test_config_presets_switches_and_refusals():
     assert S.widened([0.0, 1.5], 7.0) == [0.0, 1.5]
 
 
-# --------------------------------------------------- off means off, exactly ---
 def test_without_the_key_the_classes_are_the_plain_ones():
     env = S.ghost_env_class()({"ghost": GHOST, "scenario_seed": 11, "act_delay": DELAY})
     assert env.s2r is None
@@ -154,7 +152,6 @@ def test_a_scale_range_reaching_zero_contains_the_clean_episode():
     assert info["s2r_scale"] == 0.0 and np.array_equal(obs, _env().reset(seed=3)[0])
 
 
-# ----------------------------------- each randomization keeps to its own part ---
 @pytest.mark.parametrize("name", [n for n in S.NAMES if n not in ("oppdet", "place", "timing", "hold")])
 def test_a_randomization_changes_only_its_own_fields(name):
     env = _env(dict(LOUD, only=[name]))
@@ -177,7 +174,6 @@ def test_action_side_randomizations_leave_the_observation_alone():
         assert all(same for _, _, same in pairs), name
 
 
-# ---------------------------------------------------------------- content ---
 def test_elixir_is_a_whole_number_close_to_the_truth():
     env = _env({"only": ["elixir"]})
     _, _, _, pairs = _run(env, steps=300, tap=True)
@@ -303,7 +299,6 @@ def test_opponent_tracking_is_the_detectors_delayed_view():
     assert abs(o[a:a + N].sum() - c[a:a + N].sum()) <= 2       # and nearly all of them are
 
 
-# ------------------------------------------------------------------ seeds ---
 def test_episodes_replay_from_their_seed():
     spec = dict(LOUD)
     a, b = _run(_env(spec)), _run(_env(spec))
@@ -327,7 +322,6 @@ def test_episodes_replay_from_their_seed():
     assert {k: v for k, v in full.s2r.d.items()} == {k: v for k, v in part.s2r.d.items()}
 
 
-# ------------------------------------------- nothing privileged, truth kept ---
 class _Spy:
     def __init__(self, game):
         object.__setattr__(self, "_game", game)

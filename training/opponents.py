@@ -1,28 +1,18 @@
-"""Opponent decks = the full sample of real decks 2.6 players face.
+"""Opponent decks: the real decks Hog 2.6 players face.
 
-Source: data/decks/il_replay_pool.json (sibling dataset builder; every opponent
-deck in the IL_Replay hog26 matches, with `count`), or, until it exists, the
-same matches straight from data/il_replay/hog26/matches.parquet.
+Source: data/decks/il_replay_pool.json (every opponent deck in the replay
+matches, with `count`), else data/il_replay/hog26/matches.parquet, plus the
+API meta pool when present.
 
-`build_pool()` validates every deck against this engine (all 8 ids registered,
-legal evo/hero slots via validate_deck_slots, and the UtilityTeacher can be
-built for it) and writes data/decks/train_pool.json:
+`build_pool()` keeps the decks this engine and the UtilityTeacher can field and
+writes data/decks/train_pool.json:
 
     {"decks": [{"name", "card_ids", "count", "bucket"}...], "top_k": K, ...}
 
-Sampling (`RealDeckSampler`), per episode:
-  * with prob `p_freq` (default 0.5): a deck drawn by its REAL frequency over the
-    whole pool -- i.e. the opponent of a random real 2.6 match, long tail included;
-  * otherwise PFSP over K+1 buckets (each of the top-K decks is a bucket; every
-    other deck is in the "tail" bucket, drawn by frequency inside it) with the
-    engine's own weights deck_pool.pfsp_weights ((1-wr)^2, floor 0.05), so hard
-    matchups get extra practice without leaving the real distribution.
-Win-rate estimates are kept per bucket (count-weighted EWMA, as the engine does),
-so the trainer's per-deck read-out and TensorBoard stay at K+1 series.
-
-The env hooks: RewardEnv passes deck_pool=False to the engine env (so its own
-16-deck pool is off) and calls `install_in_worker()`; the sampler lives in
-`RealDeckEnvMixin` methods below, mixed into RewardEnv by `make_env`.
+`RealDeckSampler`, per episode: with prob `p_freq` a deck drawn by its real
+frequency over the whole pool; otherwise PFSP over K+1 buckets (each top-K deck
+is a bucket, the rest share a "tail" bucket drawn by frequency) with the
+engine's deck_pool.pfsp_weights. Win rates are kept per bucket.
 """
 import json
 import os
@@ -195,6 +185,5 @@ class RealDeckSampler:
 
 
 def install_in_worker():
-    """Nothing to patch globally: sampling is done by RewardEnv itself. Kept as the
-    one place a worker-side hook would go."""
+    """No-op: sampling is done by the env itself."""
     return None

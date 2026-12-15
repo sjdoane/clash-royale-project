@@ -1,23 +1,14 @@
-"""Did a placement we issued land? Read from the hand tray, not from the arena.
+"""Track whether a placement we issued landed, read from the hand tray rather than the arena.
 
-A card that is played leaves its slot: the slot's raw read turns `blank` about
-0.4-0.5 s after the placement is issued, and the next card of the cycle shows
-there about 0.7 s later. A placement that did not land leaves the slot as it was.
-On the first full live match (runs/live/20261120-093139, 45 placements) this
-signal agreed with a frame-by-frame check on every one of them (36 landed, 9
-did not), while the loop's own end-of-run lines did not: "unit appeared" found
-10 of 44 and the elixir ledger wrote off 23, 14 of which had landed (the bar
-drains over two frames, so the drop matched no pending cost).
+A played card leaves its slot: the slot's raw read turns `blank` about 0.4-0.5 s after
+the placement is issued, and the next card of the cycle shows there about 0.7 s later.
+A placement that did not land leaves the slot as it was. This signal is more reliable
+than looking for the unit in the arena or matching the elixir drop to a cost.
 
-The watch also says how much elixir is promised to taps the bar has not caught
-up with (`owed`), which the driver feeds to the policy in place of the ledger's
-`unconfirmed_cost`: a play that did not land stops being charged as soon as that
-is known (about 1.5 s) and a play that landed stops being charged once the bar
-has dropped, instead of both staying subtracted for the ledger's 4 s window.
-
-Times are one clock (the driver uses perf_counter: issue time, tap end, and each
-board's capture time). No engine import: pure bookkeeping, tested in
-eval/test_play_watch.py.
+`owed` is the elixir promised to taps the bar has not caught up with. The driver feeds
+it to the policy, so a play that did not land stops being charged within about 1.5 s
+and one that landed stops once the bar has dropped. All times are on one clock. Pure
+bookkeeping, tested in eval/test_play_watch.py.
 """
 from __future__ import annotations
 
@@ -59,7 +50,6 @@ class PlayWatch:
         self.elixir = None
         self._lock = threading.Lock()
 
-    # -- events ---------------------------------------------------------
     def issue(self, t, slot, card=None, tile=None, match_s=None) -> Play:
         """A placement handed to the actuator."""
         with self._lock:
@@ -116,7 +106,6 @@ class PlayWatch:
                     elif t - p.t_blank >= self.DRAIN_S or self._left(p) <= 0.0:
                         p.paid = True
 
-    # -- readings -------------------------------------------------------
     def _left(self, p: Play) -> float:
         """Elixir of a landed play the bar has not dropped by yet."""
         if p.cost is None:
@@ -140,9 +129,10 @@ class PlayWatch:
             return total
 
     def in_flight(self) -> list[tuple]:
-        """(slot, card, cost) of each placement issued and not yet judged: its card
-        has not been seen leaving the slot and it has not been given up. The
-        policy must not be offered that slot again (policy_v3.blocked_slots)."""
+        """(slot, card, cost) of each placement issued and not yet judged.
+
+        The policy must not be offered that slot again (policy_v3.blocked_slots).
+        """
         with self._lock:
             return [(p.slot, p.card, p.cost) for p in self.plays if p.state == "open"]
 

@@ -1,34 +1,21 @@
-"""Did the Hero ability press we issued register? And what is the button's state
-for the observation?
+"""Track whether a Hero ability press registered, and the button's state for the observation.
 
-The simulator debits the ability's elixir on the tick it is activated and the
-ability then reads not ready (GameManager::activateChampionAbility: `elixir -=
-abilityElixirCost`, uses left 1 -> 0). Live there is a tap that can miss, so a
-press is tracked the way play_watch.py tracks a card placement:
+The simulator debits the ability's elixir on the tick it is activated. Live, a tap can
+miss, so a press is tracked the way play_watch.py tracks a card placement:
 
   open       issued; the cost is owed until the bar shows it
-  confirmed  after the tap ended the button was not ready on CONFIRM_FRAMES
-             boards in a row and the bar had dropped by the cost (within
-             DRAIN_SLACK), or the reader saw the "used" look on 2 boards
-  failed     the button was still ready GIVE_UP_S after the tap ended (the tap
-             did not register), or it left ready without the bar dropping (the
-             Hero died, or elixir went elsewhere), or the tap was never sent
-  dry        nothing was sent (dry run / replay): logged, and counted as used
-             until the button is gone, so a no-tap run lists the presses a live
-             run would have made (one per deployment) instead of one per tick
+  confirmed  after the tap the button was not ready on CONFIRM_FRAMES boards in a row
+             and the bar dropped by the cost (within DRAIN_SLACK), or the reader saw
+             the "used" look on 2 boards
+  failed     the button was still ready GIVE_UP_S after the tap, or it left ready
+             without the bar dropping, or the tap was never sent
+  dry        nothing was sent (dry run); counted as used until the button is gone, so
+             a dry run lists one press per deployment
 
-Two presses in a row that the game did not take (button still ready after the
-tap) turn the ability off for the rest of the run: a tap that lands and does
-nothing is landing somewhere it should not.
-
-`used` holds from a confirmed (or dry) press until the button is gone: absent on
-GONE_FRAMES boards in a row, or no present reading for GONE_S. The Hero is then
-dead; replaying the card gives a new button and a new use (engine card data:
-ability_uses_limit 1 per deployment).
-
-Times are one clock (the driver uses perf_counter: issue time, tap end, each
-board's capture time). No engine import, no cv2: pure bookkeeping, tested in
-eval/test_ability_watch.py.
+MAX_FAILS presses in a row that the game did not take turn the ability off for the
+run, since the tap is landing somewhere it should not. `used` holds from a confirmed
+press until the button is gone (the Hero died). All times are on one clock. Pure
+bookkeeping, tested in eval/test_ability_watch.py.
 """
 from __future__ import annotations
 
@@ -80,8 +67,7 @@ class AbilityWatch:
         self.reset()
 
     def reset(self) -> None:
-        """A new match: the button state starts over. Presses stay in the log; an
-        open one is closed."""
+        """Start a new match. Presses stay in the log; an open one is closed."""
         with self._lock:
             for p in self.presses:
                 if p.state == "open":
@@ -94,7 +80,6 @@ class AbilityWatch:
             self._absent_run = 0
             self._fails = 0
 
-    # -- events ---------------------------------------------------------
     def issue(self, t, *, match_s=None, frame=None, p=None, cost=None, tap=None) -> Press:
         """A press decided. `cost` None means nothing is sent (dry run)."""
         with self._lock:
@@ -174,7 +159,6 @@ class AbilityWatch:
                 self.disabled = (f"{self._fails} presses in a row did not register: "
                                  f"ability taps are off for the rest of this run")
 
-    # -- readings -------------------------------------------------------
     def _gone(self, t) -> bool:
         return (self._absent_run >= self.GONE_FRAMES
                 or self._present_t is None or t - self._present_t > self.GONE_S)

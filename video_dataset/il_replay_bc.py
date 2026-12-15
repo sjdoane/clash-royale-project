@@ -6,19 +6,19 @@ behaviour-cloning trajectories (observation, action) at the trainer's cadence.
     $PY video_dataset/il_replay_bc.py probe                # static legality of the coordinate mapping
     $PY video_dataset/il_replay_bc.py build --workers 8    # primary shards (resumable: finished shards are skipped)
     $PY video_dataset/il_replay_bc.py build --set secondary --workers 8
-    $PY video_dataset/il_replay_bc.py finalize             # meta.json, REPORT.md numbers, deck pool
+    $PY video_dataset/il_replay_bc.py finalize             # meta.json and deck pool
     $PY video_dataset/il_replay_bc.py pool                 # data/decks/il_replay_pool.json only
 
-Design (numbers measured by the run land in data/bc/hog26/meta.json + REPORT.md):
+Design (the run's measured numbers go to data/bc/hog26/meta.json):
 
 * Team 0 = the 2.6 player, team 1 = the opponent with their real deck (engine
   ids; forms the engine lacks are replaced by the base card and the match is
-  flagged).  If the 2.6 player was RoyaleAPI's "opponent" side, the whole match
-  is point-reflected (x -> 18 - x, y -> 32 - y), which is how the real client
-  shows that player the arena, so the 2.6 player is always at the bottom.
-* Coordinates: RoyaleAPI 18x32 tiles (tile r covers [r, r+1)) -> engine cells.
-  col = floor(x) (tile i <-> engine cell i, engine x = col, so RoyaleAPI 9.0 ==
-  engine 8.5 == board centre).  Rows are TOWER-ANCHORED piecewise: the engine
+  flagged). If the 2.6 player was RoyaleAPI's "opponent" side, the whole match
+  is point-reflected (x -> 18 - x, y -> 32 - y), as the real client shows that
+  player the arena, so the 2.6 player is always at the bottom.
+* Coordinates: RoyaleAPI 18x32 tiles (tile r covers [r, r+1)) map to engine cells.
+  col = floor(x) (tile i is engine cell i, engine x = col, so RoyaleAPI 9.0 is
+  engine 8.5, the board centre). Rows are tower-anchored piecewise: the engine
   half is 16 rows deep against the real 15 (engine Princess 6.0 / river 15.5,
   real 6.5 / 15.0), so the engine's extra row is put between the last real row
   and the river:
@@ -27,13 +27,13 @@ Design (numbers measured by the run land in data/bc/hog26/meta.json + REPORT.md)
       tile 15,16 -> row 16,17   (river)
       tile 17    -> row 18      (enemy river-adjacent row)
       tile 18..31-> row 20..33  (enemy towers coincide: P 26-28, K 29-32)
-  i.e. row(31 - r) == 33 - row(r): point symmetry is preserved exactly.
+  so row(31 - r) == 33 - row(r) and point symmetry is exact.
   Engine rows 14 and 19 have no real counterpart.
-* Every decision step is 10 ticks (1 s).  A real play at time t (s) is real
-  engine tick round(10 t) and goes to step floor(tick / 10), executed at the
-  step's first tick through step_self_play (the trainer's play path: hand,
-  elixir, cycle, deploy time).  A second play by the same player in one window
-  waits for the next step.  Hand + queue are reconstructed from the play order
+* Every decision step is 10 ticks (1 s). A real play at time t (s) is engine
+  tick round(10 t) and goes to step floor(tick / 10), executed at the step's
+  first tick through step_self_play (the trainer's play path: hand, elixir,
+  cycle, deploy time). A second play by the same player in one window waits
+  for the next step. Hand and queue are reconstructed from the play order
   and forced with set_hand_for_team; elixir is topped up with
   set_elixir_for_team only when the sim cannot afford a real play.
 * Illegal real placements (pocket plays after a tower falls: the engine has no
@@ -97,7 +97,6 @@ def base_key(key):
     return key
 
 
-# ---------------------------------------------------------------- mapping ---
 def tile_row_to_engine(r):
     r = min(max(int(r), 0), 31)
     if r <= 13:
@@ -130,7 +129,6 @@ MAPPING_DOC = (
 )
 
 
-# ------------------------------------------------------------------ engine ids
 _eid_cache = {}
 
 
@@ -158,7 +156,6 @@ def resolve_deck(keys):
     return ids, subst
 
 
-# -------------------------------------------------------------------- prep ---
 def _prep_part(args):
     part, tags = args
     import pyarrow.parquet as pq
@@ -232,7 +229,6 @@ def load_prep():
     return _PREP_CACHE
 
 
-# ----------------------------------------------------------------- sides -----
 def load_sides():
     import pandas as pd
     m = pd.read_parquet(HOG / "matches.parquet")
@@ -246,7 +242,6 @@ def is_val(tag):
     return int(hashlib.sha1(tag.encode()).hexdigest(), 16) % 20 == 0
 
 
-# ----------------------------------------------------- hand reconstruction ---
 def initial_order(plays, deck, rng):
     """Initial (hand slots, queue order) consistent with the play sequence.
 
@@ -279,7 +274,6 @@ def force_hand(env, team, hand, queue, stats):
     return True
 
 
-# ------------------------------------------------------------ one match ------
 class Side:
     def __init__(self, team, deck):
         self.team = team
@@ -323,14 +317,14 @@ def real_tower_max(rec_tower, kind):
 
 
 class TowerGuard:
-    """Real tower HP only falls, so the REAL FINAL hp is a lower bound at every
+    """Real tower HP only falls, so the real final hp is a lower bound at every
     moment of the match. A tower that survived in reality is never allowed
     below that bound (plus TOWER_MARGIN, so one tick cannot kill it); a tower
     that fell in reality is left to the sim, and is destroyed at the latest at
     the first enemy pocket play in its lane (proof it was down by then).
     RoyaleAPI's princess_left/right are not lane-tied (only ever 'right' is 0
     alone), so with one princess down and no pocket evidence, the first tower
-    the SIM drives to the floor is taken as the fallen one."""
+    the sim drives to the floor is taken as the fallen one."""
 
     def __init__(self, env, team, fth, tower, evidence, overtime_loser=False, end_tick=None):
         self.env, self.team = env, team
@@ -353,7 +347,7 @@ class TowerGuard:
         alive = sorted([v for v in ps if v > 0])
         if overtime_loser and k > 0 and len(alive) < 2:
             # The match went past 3:00, so crowns were level then and sudden
-            # death ended it on this team's LAST fallen tower: one of its
+            # death ended it on this team's last fallen tower: one of its
             # fallen princesses must stand until the real end.
             alive = sorted(alive + [1])
             self.overtime_hold = True
@@ -590,7 +584,7 @@ def simulate(side_row, rec, stats, want_opp=True):
             r["ability"].append(ab)
             r["ability_ready"].append(ab_ready)
             acts.append((act, ab if ab_ready else -1))
-        # The observation is taken AFTER the hand/elixir/tower interventions,
+        # The observation is taken after the hand/elixir/tower interventions,
         # so the recorded action is legal and affordable in the recorded obs.
         if dirty:
             stats["reobserve_steps"] += 1
@@ -670,7 +664,6 @@ def simulate(side_row, rec, stats, want_opp=True):
     return rows, fid
 
 
-# ------------------------------------------------------------------ shards ---
 def shard_plan(which):
     m = load_sides()
     sel = m[m.primary] if which == "primary" else m[~m.primary]
@@ -797,7 +790,6 @@ def cmd_build(args):
                 print(res, f"{time.time() - t0:.0f}s", flush=True)
 
 
-# ------------------------------------------------------------------ probe ----
 def cmd_probe(args):
     """Static legality: every real play on an untouched board (towers alive,
     no buildings) under the mapping. Fast; separates mapping errors from
@@ -833,7 +825,6 @@ def cmd_probe(args):
         print(v, k)
 
 
-# ------------------------------------------------------------------- pool ----
 def cmd_pool(args):
     m = load_sides()
     names = {}
@@ -884,7 +875,6 @@ def cmd_pool(args):
           f"unresolvable {sum(v['count'] for v in by.values() if v['ids'] is None)}")
 
 
-# --------------------------------------------------------------- finalize ----
 def aggregate(which):
     out = OUT[which]
     stats = collections.Counter()

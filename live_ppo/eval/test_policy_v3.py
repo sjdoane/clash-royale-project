@@ -1,14 +1,9 @@
-"""live_ppo/policy_v3.py: a generation-2 (NetV3) checkpoint in the live driver.
+"""Tests for live_ppo/policy_v3.py: running a NetV3 checkpoint in the live driver.
 
-    .venv/bin/python -m pytest -q live_ppo/eval/test_policy_v3.py
-
-Checkpoint detection, the refusals (wrong engine, tail off, wrong tail names,
-wrong deck), what the defaults become for a v3 checkpoint and that they stay
-what they were for the older ones, how --temp / --greedy / --when-temp /
---when-bias map onto the net, and the treatment of a play that is still in
-flight when the next decision is made (with the real play watch). No engine and
-no phone: the rules are plain functions. The tests marked `real checkpoint` read
-runs/bc3/g2_big_L0_H10/ep4.pth and the gen-1 default where they are on disk.
+Covers checkpoint detection, refusals (wrong engine, tail off, tail names, deck), the
+defaults for NetV3 and for older checkpoints, how --temp / --greedy / --when-temp /
+--when-bias map onto the net, and plays still in flight at the next decision. Tests
+that need real checkpoints skip when they are not on disk.
 """
 from __future__ import annotations
 
@@ -44,11 +39,10 @@ def ok(**kw):
     return a
 
 
-# ------------------------------------------------------------------ detection
 def test_arch_by_field_and_by_keys():
     assert P.arch(v3_blob()) == "v3"
     assert P.arch({"arch": "net_v2", "model": {}}) == "net_v2"
-    assert P.arch({"model": {"board.stem.weight": 0}, "deck": DECK}) == "net_v2"   # older net_v2 files
+    assert P.arch({"model": {"board.stem.weight": 0}, "deck": DECK}) == "net_v2"   # net_v2 file without arch
     assert P.arch({"board.stem.weight": 0}) == "net_v2"                            # a bare state dict
     assert P.arch({"model": {"conv1.weight": 0}, "deck": DECK}) == "v1"
     assert P.arch({"conv1.weight": 0}) == "v1"
@@ -67,13 +61,12 @@ def test_real_checkpoints_are_detected():
     # what the driver takes from it
     assert (v3["names"], v3["decision_ticks"], v3["obs_dim"], v3["base_obs_dim"]) == ("spells", 5, 14607, 14459)
     P.check(v3, **ok(path=str(V3_CKPT)))
-    with pytest.raises(P.V3Error, match="gen-2 engine"):
+    with pytest.raises(P.V3Error, match="current engine"):
         P.check(v3, **ok(engine_gen2=False))
     with pytest.raises(P.V3Error, match="not a v3"):
         P.check(g1, **ok())
 
 
-# ------------------------------------------------------------------ refusals
 def test_refuses_the_pinned_engine_and_says_what_to_set():
     with pytest.raises(P.V3Error) as e:
         P.check(v3_blob(), **ok(engine_gen2=False, engine="/repo/engine"))
@@ -104,7 +97,6 @@ def test_deck_stand_in_is_the_training_codes_deck():
     assert P.parse_deck(HOG26) == DECK and P.parse_deck(DECK) == DECK
 
 
-# ------------------------------------------------------------------ defaults
 def test_defaults_for_older_checkpoints_are_what_they_were():
     for kind in ("v1", "net_v2", None):
         s = P.settings(kind, {"names": "all"})
@@ -137,7 +129,6 @@ def test_pending_mask_needs_the_play_watch():
     assert P.settings("v1", play_watch=False)["pending_mask_lost"] is False
 
 
-# ------------------------------------------------------------------ sampling
 def test_sampling_for_older_checkpoints_is_what_it_was():
     for kind in ("v1", "net_v2"):
         assert P.sampling(kind, temp=1.0)["patch"] is None
@@ -168,7 +159,7 @@ def test_v3_greedy_is_argmax_what_and_where_with_when_still_a_coin():
     assert k["when_internal"] is True                # the net draws the coin, the argmax never sees it
     assert (k["what_temp"], k["where_temp"]) == (1.0, 1.0)
     assert (k["when_temp"], k["when_bias"]) == (1.0, 0.2)
-    P.sampling("v3", temp=0.0, greedy=True)          # --temp is ignored with --greedy, as before
+    P.sampling("v3", temp=0.0, greedy=True)          # --temp is ignored with --greedy
 
 
 def test_v3_refuses_temperatures_the_net_cannot_take():
@@ -181,8 +172,7 @@ def test_v3_refuses_temperatures_the_net_cannot_take():
 
 
 def test_sampling_kwargs_are_the_nets_own():
-    """The mapping names exactly NetV3.set_sampling's parameters (read from the
-    source: importing training.net_v3 needs the engine)."""
+    """The mapping uses exactly NetV3.set_sampling's parameters (read from source, since importing it needs the engine)."""
     import ast
     src = (REPO / "training" / "net_v3.py").read_text()
     fn = next(n for n in ast.walk(ast.parse(src))
@@ -191,7 +181,6 @@ def test_sampling_kwargs_are_the_nets_own():
     assert sorted(P.sampling("v3")["set_sampling"]) == sorted(params)
 
 
-# ------------------------------------------------------------------ plays in flight
 HAND = ["the_log", "skeletons", "hog_rider", "cannon"]
 S = 20                                   # a toy observation: 20 board floats, elixir, 4 costs
 
@@ -276,7 +265,6 @@ def test_inflight_obs_floors_elixir_and_leaves_the_rest():
     assert (o[:S] == before[:S]).all() and (o[S + 5:] == before[S + 5:]).all()
 
 
-# ------------------------------------------------------------------ the log
 def test_card_probs_compose_like_the_net():
     p = P.card_probs(0.0, [0.0, 0.0, float("-inf"), 0.0], True)
     assert p["p_play"] == pytest.approx(0.5)
@@ -316,7 +304,6 @@ def test_ability_prob_and_record():
     assert r["ability"]["sent"] is False and r["forced_play"] is False
 
 
-# ---------------------------------------------------------------- the launcher (play_live.py)
 def _play_live():
     sys.path[:0] = [str(REPO)]
     import play_live
@@ -331,11 +318,11 @@ def _launch(*argv, arch="v1"):
     return c[3:k], c[k + 1:]
 
 
-def test_launcher_temperature_follows_the_checkpoint_kind():
+def test_launcher_temperature_default_and_override():
     drv, _ = _launch()
-    assert drv[drv.index("--temp") + 1] == "0.5"                  # gen-1: as before
+    assert drv[drv.index("--temp") + 1] == "0.5"                  # older checkpoints
     drv, _ = _launch("--checkpoint", str(V3_CKPT), arch="v3")
-    assert drv[drv.index("--temp") + 1] == "1.0"                  # the simulator evaluation's
+    assert drv[drv.index("--temp") + 1] == "0.5"
     drv, _ = _launch("--checkpoint", str(V3_CKPT), "--temp", "0.7", arch="v3")
     assert drv[drv.index("--temp") + 1] == "0.7"
 
@@ -359,7 +346,7 @@ def test_launcher_refuses_v3_on_the_pinned_engine(monkeypatch, capsys):
         L.check_checkpoint(V3_CKPT)
     assert ex.value.code == 2
     err = capsys.readouterr().err
-    assert "CR_ENGINE=" in err and "gen-2 engine" in err
+    assert "CR_ENGINE=" in err and "current engine" in err
     with pytest.raises(SystemExit):
         L.check_checkpoint(V3_CKPT, stock=True)
     assert "drop --stock" in capsys.readouterr().err

@@ -26,7 +26,7 @@ LOCK="$ROOT/runs/live/.live_session.lock"
 # caller sets them to something other than the launch.txt values, the session
 # refuses. This is checked before anything is paused; the driver repeats the check
 # on the engine it loads.
-CKPT=$(ls -t "$ROOT"/runs/g2_ppo_s2r/snapshots/ep*.pth 2>/dev/null | head -1)
+CKPT="$ROOT/checkpoints/final/ep0686969.pth"
 EFF=$CKPT; prev=""
 for a in "$@"; do
     [ "$prev" = "--checkpoint" ] && EFF=$a
@@ -42,7 +42,7 @@ if [ "$PICK_KIND" = run ]; then
     LIVE_ENGINE=$PICK_ENGINE
     export CR_P0088=$PICK_P0088
 else
-    LIVE_ENGINE="$ROOT/${CR_LIVE_ENGINE:-build/gen2_c/engine}"
+    LIVE_ENGINE="$ROOT/${CR_LIVE_ENGINE:-engine}"
 fi
 
 mkdir -p "$ROOT/runs/live"

@@ -1,13 +1,12 @@
 """Observation v2 tail: what was just played, by whom, where, and what is in the air.
 
-The engine observation (gen 2: 14,459 floats) is left exactly as it is; this
-module appends a fixed block of TAIL_SIZE = 148 floats AFTER it. Both existing
-networks read only their own first N inputs, so an old checkpoint gives the same
-logits with or without the tail (training/tests/test_obs_v2.py).
+The engine observation (14,459 floats) is left as it is; this module appends a
+fixed block of TAIL_SIZE = 148 floats after it. Networks that read only their
+own first N inputs give the same logits with or without the tail.
 
 Everything is from the learner's point of view ("own" = the seat the
-observation is for, rows mirrored for seat 1 exactly as the engine mirrors its
-planes: y -> 33 - y, x unchanged) and holds only what a player sees on screen.
+observation is for, rows mirrored for seat 1 as the engine mirrors its planes:
+y -> 33 - y, x unchanged) and holds only what a player sees on screen.
 
 Layout (offsets inside the tail; `SLICES` has the same names):
 
@@ -35,45 +34,25 @@ Layout (offsets inside the tail; `SLICES` has the same names):
   spell entry (SPELL_ENTRY = 5): valid, code, x, y, seconds to impact capped at 4 s, / 4
 
 Card identity. `code * 256` rounded is an integer index: 0 = empty slot,
-1 + face card id for a known card (the Evolution / Hero forms fold onto their
-face card, as the engine's opponent cycle block does), UNKNOWN_INDEX = 255 for
-a play whose card is not known. A network should NOT read `code` as a
-magnitude: take `card_index(tail)` (long tensor / int array, one per play and
-spell slot and the next card) into one shared `nn.Embedding(NUM_CARD_INDEX,
-d, padding_idx=0)`, concatenate the embedding with the entry's other floats,
-and pool or attend over the K slots (`split(tail)` returns the pieces). cost /
-is_spell / is_building are there so that a plain MLP gets something useful
-from an entry without an embedding. Index/256 is exact in float16.
+1 + face card id for a known card (Evolution / Hero forms fold onto their face
+card), UNKNOWN_INDEX = 255 for a play whose card is not known. Do not read
+`code` as a magnitude: feed `card_index(tail)` into a shared
+`nn.Embedding(NUM_CARD_INDEX, d, padding_idx=0)` and pool or attend over the K
+slots (`split(tail)` returns the pieces). Index/256 is exact in float16.
 
 What is revealed, and when (the same rule in the simulator, in the cloning data
-and live): a play appears in the list at the tick it happens. For a troop or a
-building that is its placement (the deploy clock a player sees; the engine's
-unit planes also show a unit from the tick after its placement, measured in
-test_obs_v2). For a spell it is the cast (a thrown spell leaves the King Tower;
-the engine keeps it in get_pending_spells and in NO other observation channel
-until it lands). Nothing hidden is used: the opponent's hand, elixir and
-unplayed cards are not read. The live reader is slower and blinder than that;
-training/obs_noise.py (TailNoise) degrades the simulator's tail to match the
-measured live reader.
+and live): a play appears at the tick it happens. For a troop or building that
+is its placement; for a spell it is the cast (the engine keeps a thrown spell
+in get_pending_spells and in no other observation channel until it lands).
+Nothing hidden is used. training/obs_noise.py (TailNoise) degrades the tail to
+match the live reader.
 
-What the engine observation already had (so it is not repeated here): the
-opponent cycle block = seen[card], recency[card] = exp(-(now - last played) / 20 s)
-per face card, i.e. WHICH cards and roughly how long ago, but no order beyond
-that, no tile, no spell in flight, nothing about our own cycle; extra scalars
-1 / 2 = cumulative elixir spent by each side; the opponent-state block =
-opponent elixir estimate, Evolution and ability state. New here: tiles, exact
-ages and order of the last plays of both sides, spells in flight, our next
-card, and the opponent's spend over a 10 s window (a snapshot of the cumulative
-scalar cannot give a window).
+Engines without get_pending_spells / spell_flight_ticks leave both spell blocks
+zero.
 
-Gen-1 engine: no get_pending_spells / spell_flight_ticks, so both spell blocks
-stay zero; everything else is filled.
-
-K. In 600 human matches against our deck (training/ghost.py store, training
-split; `python -m training.obs_v2 --k-stats`, 135,953 match seconds) the
-opponent made at most 6 plays in the last 10 s on 99.95% of the seconds (4:
-98.0%, 5: 99.6%) and our deck's player at most 6 on 99.7% (4: 92.5%, 5:
-98.2%; the 2.6 cycle plays faster than its opponents). Hence K = 6 for both.
+K = 6: in human matches against our deck the opponent made at most 6 plays in
+any 10 s on 99.95% of the seconds, our deck's player on 99.7%
+(`python -m training.obs_v2 --k-stats`).
 """
 from __future__ import annotations
 
@@ -106,7 +85,6 @@ SC_OPP_SINCE, SC_OPP_SPENT, SC_OPP_UNKNOWN, SC_OWN_SINCE = range(4)
 assert TAIL_SIZE == 148
 
 
-# ------------------------------------------------------------------ cards ---
 class CardBook:
     """Face card, cost and kind per engine card id, read off the engine once."""
 
@@ -131,7 +109,7 @@ class CardBook:
         for c in ids:
             if native is not None:
                 f = int(native(c))
-            else:                           # gen 1: by name ("Hero Musketeer" -> "Musketeer")
+            else:                           # older engines: by name ("Hero Musketeer" -> "Musketeer")
                 n = _norm(info[c]["name"])
                 f = plain.get(n, plain.get(n[4:] if n.startswith("hero") else n, c))
             self.face[c] = f
@@ -170,7 +148,6 @@ def book(E=None) -> CardBook:
     return _BOOKS[key]
 
 
-# ------------------------------------------------------------------ plays ---
 class Play:
     """One card play as a screen shows it. `card` is a FACE card id or None
     (unknown); x, y are board tiles in the engine's team-0 frame or None;
@@ -266,7 +243,6 @@ def empty_tail():
     return v
 
 
-# ---------------------------------------------------------------- readers ---
 def has_tail(obs, base_size) -> bool:
     return len(obs) >= base_size + TAIL_SIZE and float(obs[base_size + PRESENT]) == 1.0
 
@@ -350,7 +326,6 @@ def decode(tail, now, team=0):
     return out
 
 
-# ------------------------------------------------------------ sim tracker ---
 class _TeacherTap:
     """Stands in for env.teacher during one low-level step and notes what it
     answered (slot, x, y in team 1's own frame)."""
@@ -391,7 +366,6 @@ class SimTracker:
         self._next = {0: None, 1: None}     # (hand tuple it was probed for, card | None)
         self._pre = None
 
-    # -- episode start ---------------------------------------------------------
     def reset(self, env):
         """Forget the last match and take over whatever the engine already
         played (a mid-match start): tiles from the env's own play logs when it
@@ -438,7 +412,6 @@ class SimTracker:
         del self.plays[team][:-self.KEEP]
         return p
 
-    # -- one low-level engine step -------------------------------------------------
     def _note_decks(self, env):
         game = env.game
         self._decks[0].update(int(c) for c in getattr(env, "ai_deck", ()) or ())
@@ -503,7 +476,6 @@ class SimTracker:
                 return float(p["x"]), float(p["y"])
         return None, None
 
-    # -- our next card -------------------------------------------------------------
     def next_card(self, env, team):
         """The card that enters `team`'s hand after its next play: on screen for a
         player, not in the engine's API, so it is read off a throwaway copy of the
@@ -539,7 +511,6 @@ class SimTracker:
         self._next[team] = (hand, card)
         return card
 
-    # -- the tail ------------------------------------------------------------------
     def now(self, env):
         return float(env.game.get_current_tick()) / TPS
 
@@ -554,7 +525,6 @@ def append(obs, tail):
     return np.concatenate([np.asarray(obs, np.float32), np.asarray(tail, np.float32)])
 
 
-# --------------------------------------------------------------- env hook ---
 class EnvTail:
     """What RewardEnv holds when `obs_v2` is on: the tracker, the optional reader
     noise, and the two places an observation leaves the env (reset_out, step_out).
@@ -651,7 +621,6 @@ def wrap_outputs(cls):
         setattr(cls, name, make(fn, name))
 
 
-# ---------------------------------------------------------------- K stats ---
 def _k_stats(limit=600):
     """How many plays of the last 10 s (and 5 s) the K slots hold, at every
     whole second of human matches against our deck (training split)."""

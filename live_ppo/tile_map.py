@@ -11,11 +11,8 @@ Two mappings exist in the repo:
            two extra rows are engine 14 and 19, between the last real row and the
            river on each side.
 
-Measured on held-out frames (runs/perception/report_sections/troop_state.md):
-the King and Princess footprints sit where `tower` puts the engine's towers
-(own Princess centre det 6.0-6.3 vs engine 6.0; own King det ~2.5 vs engine
-2.5; enemy Princess det ~25.25 vs engine 27.0 = R(25)). `offset1` puts every
-tower one row off. The river is engine 16-17 under both, so the two agree only
+Measured on held-out frames, the King and Princess footprints sit where
+`tower` puts the engine's towers; `offset1` puts every tower one row off. The river is engine 16-17 under both, so the two agree only
 in the river.
 
 Columns are the same in both frames.

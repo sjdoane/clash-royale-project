@@ -24,7 +24,6 @@ ap.add_argument("--max-gap", type=float, default=2.0, help="cap on how long one 
 a = ap.parse_args()
 raw = a.run / "raw"
 
-# ---------------------------------------------------------------- inputs
 def jl(p):
     """JSON lines; tolerates a last line cut off by an interrupted run"""
     rows = []
@@ -57,7 +56,6 @@ H, W = H - H % 2, W - W % 2
 
 render = make_renderer(W, H, ckpt)
 
-# ---------------------------------------------------------------- write
 out = a.out or a.run / "match_sbs.mp4"
 vw = None
 for cc in ("avc1", "mp4v"):

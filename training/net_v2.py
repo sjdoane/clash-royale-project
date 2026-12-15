@@ -1,43 +1,28 @@
 """net_v2: a wider board encoder, a small LSTM input, and a FiLM placement head.
 
-A subclass of the engine's MicroRoyaleNet with the SAME observation and the SAME
-action interface, so the PPO trainer, eval_panel and the live loop can swap it
-in (`bt.MicroRoyaleNet = NetV2`, the name-rebinding pattern ppo_bc.py already
-uses):
-
-  * observation: 13,977 floats, read through the parent's offsets
-    (spatial_size, extra_start, cycle_start, ...); nothing restated here;
-  * card head: hand_size slots + no-op, masked by the parent's
-    `affordability_mask`; placement: placement_cells (612) logits masked by the
-    parent's `placement_mask`; Hero ability heads off hx; (hx, cx) of
-    LSTM_HIDDEN = 256, so the trainer's hidden-state buffers are unchanged;
-  * every method the trainer calls keeps its signature: extract_features_hires,
-    extract_features, hires_features, step_lstm_and_card, placement_given_card,
-    forward_sequence, predict_opp_next_card, cycle_features, ...
-
-What changes (engine CLAUDE.md "Network": the v1 trunk is 14k parameters and
-the LSTM's 1504-wide input makes it 96% of the net):
+A subclass of the engine's MicroRoyaleNet with the same observation and action
+interface and the same method signatures, so the PPO trainer, eval_panel and the
+live loop can swap it in (`bt.MicroRoyaleNet = NetV2`). The observation is read
+through the parent's offsets; (hx, cx) keep LSTM_HIDDEN = 256.
 
   board      coord channels + 3x3 stem -> 4 pre-activation residual blocks at the
-             FULL 34x18 resolution, width 64, dilations (1, 2, 4, 8) (radius 31
-             rows) plus a global mean/max-pool bias in blocks 2 and 4, so every
-             cell's feature sees the whole board. The last conv of each block
-             is zero-initialised (the parent's DilatedContextBlock device).
+             full 34x18 resolution, width 64, dilations (1, 2, 4, 8), plus a
+             global mean/max-pool bias in blocks 2 and 4. The last conv of each
+             block is zero-initialised.
   lstm input two stride-2 convs to 16 x 9 x 5, + global mean/max -> Linear -> 256,
-             concatenated with the parent's 64-dim ScalarEncoder (cycle branch
-             last, so the parent's `_split_cycle` skip still works):
-             LSTMCell(320, 256) ~0.59M, against LSTMCell(1504, 256) 1.80M.
+             concatenated with the parent's ScalarEncoder (cycle branch last, so
+             the parent's `_split_cycle` still works). This keeps the LSTM input
+             small; in the parent it dominates the parameter count.
   card head optional wait/act gate (default): column NOOP of `card_head` is the
-             wait logit w, columns 0..3 the card logits; the returned 5 logits
+             wait logit w, columns 0..3 the card logits; the returned logits
              are normalised log-probs
                  log P(noop) = logsigmoid(w),
                  log P(slot i) = logsigmoid(-w) + log_softmax_legal(c)_i,
-             so Categorical(logits=...) in the trainer is unchanged and the
-             BC prior-shift correction is still `card_head.bias[NOOP] += s`.
+             so Categorical(logits=...) works unchanged and the BC prior-shift
+             correction is still `card_head.bias[NOOP] += s`.
   placement  FiLM: (head_in, chosen card embedding) -> per-channel scale/shift
              of the full-resolution board features -> two 3x3 convs -> 1x1 ->
              612 logits, plus a per-card prior map Linear(card embed, 612).
-             The location head reads the board directly at full resolution.
 """
 import math
 
@@ -58,10 +43,10 @@ DEFAULTS = dict(width=64, dilations=(1, 2, 4, 8), global_blocks=(1, 3), proj_cha
 class ResBlock(nn.Module):
     """x + conv2(relu([+gpool bias] conv1(relu(x)))), both 3x3 at `dilation`.
 
-    conv2 is zero-initialised: the block is the identity at init. With
-    `global_pool`, a bias from the mean and max over the board of the first
-    conv's activation is added before the second conv (KataGo-style), which
-    gives every cell a whole-board receptive field for 2*width*width params.
+    conv2 is zero-initialised, so the block is the identity at init. With
+    `global_pool`, a bias from the mean and max of the first conv's activation
+    over the board is added before the second conv, giving every cell a
+    whole-board receptive field.
     """
 
     def __init__(self, width, dilation, global_pool=False):
@@ -110,7 +95,7 @@ class NetV2(MicroRoyaleNet):
         cfg["dilations"] = tuple(cfg["dilations"])
         cfg["global_blocks"] = tuple(cfg["global_blocks"])
         self.cfg = cfg
-        # Drop the v1 modules this replaces (the parent builds them).
+        # Drop the parent's modules this replaces.
         for name in ("cnn_trunk", "cnn_flatten", "lstm", "card_head", "place_ctx", "place_up",
                      "place_ctx_hi", "place_hires"):
             delattr(self, name)
@@ -147,7 +132,6 @@ class NetV2(MicroRoyaleNet):
         nn.init.zeros_(self.place_prior.weight)
         nn.init.zeros_(self.place_prior.bias)
 
-    # ------------------------------------------------------------------ trunk
     def _board_features(self, obs):
         spatial = obs[:, :self.spatial_size].view(-1, self.channels, self.board_height, self.board_width)
         return self.board(spatial)
@@ -161,7 +145,7 @@ class NetV2(MicroRoyaleNet):
         """(combined, card_embeds, board_map, board_map).
 
         board_map (B, width, 34, 18) is both the 'spatial_map' and the
-        'hires_map' of the parent's contract: v2 has one full-resolution map.
+        'hires_map' of the parent's contract: this net has one full-resolution map.
         """
         fmap = self._board_features(obs)
         scalar_features = self.scalar_mlp(obs[:, self.spatial_size:])
@@ -176,7 +160,6 @@ class NetV2(MicroRoyaleNet):
     def hires_features(self, obs):
         return self._board_features(obs)
 
-    # ------------------------------------------------------------------ heads
     def card_log_probs(self, head_in, card_mask=None):
         raw = self.card_head(head_in)
         if not self.gate:
@@ -287,14 +270,13 @@ class NetV2(MicroRoyaleNet):
         return cl, pl, v, a1, a2, (hx, cx)
 
 
-# ---------------------------------------------------------------------------
 def new_net_v2(device="cpu", **cfg):
     from python_ai.rl.abilities import ability_engine_slots
     return NetV2(num_ability_slots=len(ability_engine_slots(C.deck_ids())), **cfg).to(device)
 
 
 def param_table(net):
-    """{block: params} for the report."""
+    """{block: parameter count}."""
     groups = {
         "board encoder (stem + 4 res blocks)": ["board."],
         "board -> LSTM projection": ["board_down.", "board_proj."],

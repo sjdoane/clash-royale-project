@@ -1,22 +1,17 @@
-"""Cut the Hero ability button's templates for live_ppo/ability_button.py.
+"""Build the Hero ability button templates used by live_ppo/ability_button.py.
 
   .venv/bin/python live_ppo/eval/build_ability_button.py [--out live_ppo/assets/ability_button.npz]
 
-Source: runs/live/20261120-185026/raw (our own match through iPhone Mirroring),
-the only frames used. The recordings held out for testing are not read.
+Reads frames of one recorded match of ours (SRC); held-out test recordings are not used.
+Frame numbers were picked by eye. Saved arrays:
 
-  ready     per-pixel median of 32 frames in which the button is light blue
-            with a magenta badge (three separate Musketeer deployments)
-  charging  per-pixel median of 28 frames in which it is grey (two deployments)
-  disc      pixels within 30 px of the disc's centre (472, 759.5)
-  badge_colour  the elixir-drop badge's own magenta pixels in `ready` (above
-            and left of the disc), eroded once: what the colour test reads
-  badge     their convex hull, filled (adds the white digit): what the
-            template comparison reads, with the disc
-  ring      disc pixels that are light blue in `ready`
-  icon      disc pixels that are gold in `ready` (the turret)
-
-The frame numbers below were picked by eye from contact sheets of that match.
+  ready         per-pixel median of frames where the button is light blue with a magenta badge
+  charging      per-pixel median of frames where it is grey
+  disc          pixels within 30 px of the disc centre
+  badge_colour  the badge's own magenta pixels in `ready`, eroded once (read by the colour test)
+  badge         their filled convex hull, including the white digit (read by the template comparison)
+  ring          disc pixels that are light blue in `ready`
+  icon          disc pixels that are gold in `ready` (the turret)
 """
 from __future__ import annotations
 

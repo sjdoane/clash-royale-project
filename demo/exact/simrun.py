@@ -1,9 +1,9 @@
-"""Replay one exact scenario in the simulator (build/gen2_m, the trainer's 24 CR_P0088 switches; source env.sh).
+"""Replay one exact scenario in the simulator.
 
 usage: scripts/sim_env.sh .venv/bin/python demo/exact/simrun.py scenarios/<id>.json [--quiet]
-writes traces/<id>.sim.jsonl.gz (one row per tick) and traces/<id>.sim_meta.json
+writes runs/exact/traces/<id>.sim.jsonl.gz (one row per tick) and runs/exact/traces/<id>.sim_meta.json
 
-Scenario JSON (see SCENARIO_SCHEMA.md):
+Scenario JSON:
   t0, t1            match seconds of the window (engine tick = round(10 * t))
   plays             [{team, cid, x, y (BOARD frame, team 0 at the bottom), tick, ...}]
                     cid = the engine id of the form actually seen: an evolved cast uses the evolution id,
@@ -160,7 +160,7 @@ def run(scn, quiet=False):
     g.set_tower_hit_log(True)
     meta = {"id": scn["id"], "decks": decks, "hero_slot": {str(k): v for k, v in hero_slot.items()},
             "T0": T0, "T1": T1, "setup": [], "plays": [], "abilities": []}
-    # --- setup: evolution counters ----------------------------------------------------------------------------
+    # Setup: pre-cycle evolution counters.
     evo_needed = {}
     for p in plays:
         if special_kind(p["cid"]) == "evo":
@@ -180,7 +180,7 @@ def run(scn, quiet=False):
     if evo_needed:
         noop(g, 12)
         meta["setup"].append(f"board cleared {clear_board(g)}")
-    # --- setup: towers, King wake ---------------------------------------------------------------------------
+    # Setup: towers and King wake.
     want = start.get("towers")
     if want is None or want == "real":
         want = list(X.Match(scn["sess"], scn["m"]).tower_hp(scn["t0"]))
@@ -201,7 +201,7 @@ def run(scn, quiet=False):
     meta["towers_t0"] = [float(g.get_tower_hp(t, s)) for t in (0, 1) for s in range(3)]
     meta["towers_want"] = [float(w) for w in want]
     hits0 = len(g.get_tower_hits())
-    # --- units already on the board ---------------------------------------------------------------------------
+    # Units already on the board.
     meta["start_units"] = []
     for u in start.get("units", []):
         before = {v["id"] for v in g.get_units()}
@@ -211,7 +211,7 @@ def run(scn, quiet=False):
         meta["start_units"].append({"team": int(u["team"]), "cid": int(u["cid"]), "x": float(u["x"]),
                                     "y": float(u["y"]), "ids": new_ids})
         meta["setup"].append(f"inject {u} -> ids {new_ids}")
-    # --- the window ---------------------------------------------------------------------------------------------
+    # The window itself.
     rows = []
     pi, ai = 0, 0
     t = g.get_current_tick()

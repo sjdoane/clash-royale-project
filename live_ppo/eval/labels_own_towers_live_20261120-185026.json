@@ -1,5 +1,5 @@
 {
- "about": "By-eye HP of our three towers in live match runs/live/20261120-185026 (in-game frames f107..f2039, raw/f%06d.jpg, 549x976, about 11.25 frames/s). Each row: [first frame, last frame, HP, how]. how = read: the numeral was read by eye on contact sheets of these frames; inferred: the numeral was hidden (troops, badges, effects) and the value is taken from the bar and the reads on both sides; nobar: the King shows no bar before its first hit (full); bar: full bar without numeral; destroyed: rubble. Frames in no row were not viewed and are not scored. Labelled 2026-11-21.",
+ "about": "HP of our three towers in one live match (in-game frames f107..f2039, 549x976, about 11.25 frames/s). Each row: [first frame, last frame, HP, how]. how = read: numeral visible; inferred: numeral hidden, value taken from the bar and the reads on both sides; nobar: the King shows no bar before its first hit (full); bar: full bar without numeral; destroyed: rubble. Frames in no row are not scored.",
  "run": "20261120-185026",
  "frames": [107, 2039],
  "max_hp": {

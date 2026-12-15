@@ -1,54 +1,20 @@
 """Our Hero ability button, read from the 549x976 iPhone Mirroring frame (BGR).
 
-What the button is (established from frames, not assumed)
----------------------------------------------------------
-While our Hero Musketeer is alive the game draws a round button at the bottom
-right of the arena, just above the card tray: a disc of radius ~31 px centred
-at frame pixel (472, 759.5), with an elixir-drop badge reading "3" at its upper
-left. Seen in runs/live/20261120-185026 and 20261120-093139 (our own matches)
-and in the top-player videos under runs/live/vid_*:
+While our Hero Musketeer is alive the game draws a round button above the card tray
+(a disc of radius about 31 px at frame pixel (472, 759.5)) with an elixir badge:
 
   absent     no Hero Musketeer of ours on the field
-  charging   grey disc, white turret, grey badge: the Hero is out but we have
-             less than 3 elixir. A lighter sector sweeps round the disc as the
-             elixir comes in, so the disc's grey level is not constant.
-  ready      light-blue disc, gold turret, magenta badge: pressing it now
-             would fire the ability. A white ring pings outward around it.
-  used       dark navy disc, gold turret, grey badge: the ability was pressed
-             for this deployment (video 4s1o1sk-hPM f002085 -> f002100: the
-             bar drops 8 -> 5, the turret appears, the button turns navy and
-             stays navy until the Musketeer dies). One use per deployment, as
-             the engine has it (ability_uses_limit 1, ability_cost 3).
-  unknown    anything else: the ~0.4 s fade in / fade out, the white flash as
-             the button appears, an occlusion.
+  charging   grey disc, white turret, grey badge: under 3 elixir
+  ready      light-blue disc, gold turret, magenta badge: a press fires the ability
+  used       dark navy disc, gold turret, grey badge: pressed for this deployment
+             (one use per deployment, as in the engine)
+  unknown    anything else: fades, the flash as it appears, occlusion
 
-The reader
-----------
-`ready` is decided by two independent tests that must both pass, so anything
-the reader has not seen before reads as not ready (fail closed):
-
-  1. the button's own pixels (disc + badge, the mask in the asset) differ from
-     the recorded ready button by at most READY_MAD grey levels on average,
-     allowing a shift of +-PAD px. The steady ready button scores 1.0-1.9 on
-     both recorded matches; the nearest non-ready frame (a fade) scores 9.2.
-  2. colour: the badge is magenta and the disc shows the light-blue ring.
-
-`charging` is the grey template within CHARGING_MAD and an unsaturated disc.
-`used` has no live example (the bot has never pressed the button), so it is a
-colour rule taken from one video that is not held out (4s1o1sk-hPM, 383 frames
-with the navy button): dark bluish ring, grey badge, some gold in the turret.
-The turret is drawn smaller for part of the time, so its gold share runs from
-0.14 to 0.50 there (0.38-0.40 most of the time); our own two recorded matches,
-where the button was never pressed, have 4 dark-ring frames, all with no grey
-badge and gold under 0.1. It is never needed to open the tap: it confirms a
-press and keeps "our Hero is out" true after one. (Until 2026-11-22 the rule
-asked for gold >= 0.45 and the steady navy button read `absent`.)
-
-`ButtonFilter` adds the time rule: ready only after READY_FRAMES consecutive
-ready frames no older than MAX_GAP_S apart, and never from a stale frame.
-
-The templates are cut from runs/live/20261120-185026 (live_ppo/eval/
-build_ability_button.py); the recordings held out for testing were not used.
+`ready` needs both a template match within READY_MAD and the colour test (magenta
+badge, light-blue ring), so anything unseen reads as not ready. `used` is a colour
+rule only; it confirms a press and keeps "our Hero is out" true afterwards.
+`ButtonFilter` adds the time rule. The templates in assets/ability_button.npz are
+built by eval/build_ability_button.py.
 """
 from __future__ import annotations
 
@@ -67,15 +33,14 @@ RADIUS = 31.0
 BOX = (424, 712, 512, 796)                # x0, y0, x1, y1 of the template crop
 PAD = 2                                   # shift searched, px
 
-# Where a tap goes: the disc's centre, as fractions of the frame, which is how
-# capture/wda.IosGeometry.to_points takes a position.
+# The tap goes to the disc's centre, as fractions of the frame
+# (capture/wda.IosGeometry.to_points takes fractions).
 TAP_FRACTION = (CENTRE[0] / FRAME_W, CENTRE[1] / FRAME_H)
 # Row 790 of 976 is where the card tray starts (capture/wda.SPLIT). The tap
 # must stay in the arena band above it.
 TRAY_SPLIT = 790 / 976
-# What else is near, in frame pixels (x0, y0, x1, y1), measured on the same
-# frames: the emote button at the tray's left, and the band the four hand cards
-# and the "Next" card occupy. The tap must be outside both, with CLEAR_PX to spare.
+# Nearby controls in frame pixels (x0, y0, x1, y1): the emote button and the band
+# of the hand cards and the "Next" card. The tap must clear both by CLEAR_PX.
 EMOTE_BOX = (15, 795, 90, 870)
 CARD_BAND = (25, 800, 535, 935)
 CLEAR_PX = 15.0
@@ -84,13 +49,13 @@ HERO_NAME = "Hero Musketeer"
 
 ASSET = Path(__file__).resolve().parent / "assets" / "ability_button.npz"
 
-READY_MAD = 6.0        # steady ready 1.0-1.9; fades and everything else >= 9.2
-CHARGING_MAD = 16.0    # steady grey 0.8-10.6 (the sweep), appearing 13-16
+READY_MAD = 6.0        # steady ready scores about 1-2; fades and everything else >= 9
+CHARGING_MAD = 16.0    # the charging sweep varies the grey disc a lot
 ABSENT_MAD = 60.0      # both templates further than this and none of the button's
-                       # colours: no button there (1,598 empty frames: 67.5 and up)
+                       # colours: no button there
 COLOUR_MAD = 30.0      # the colour test alone is not believed beyond this
 
-USED_DARK, USED_BADGE_GREY, USED_GOLD = 0.7, 0.5, 0.1      # the navy (pressed) look, see above
+USED_DARK, USED_BADGE_GREY, USED_GOLD = 0.7, 0.5, 0.1      # the navy (pressed) look
 ABSENT, CHARGING, READY, USED, UNKNOWN = "absent", "charging", "ready", "used", "unknown"
 PRESENT = (CHARGING, READY, USED)
 
@@ -149,7 +114,9 @@ def templates() -> Templates:
 
 def _mad(padded, tmpl, mask):
     """Smallest mean absolute difference over the mask, and the shift giving it.
-    The unshifted position is tried first: live it is always the best one."""
+
+    The unshifted position is tried first, since live it is almost always the best.
+    """
     h, w = mask.shape
     best, arg = 1e9, (0, 0)
     order = [(0, 0)] + [(dx, dy) for dy in range(-PAD, PAD + 1) for dx in range(-PAD, PAD + 1)
@@ -165,8 +132,7 @@ def _mad(padded, tmpl, mask):
 
 
 def read(bgr, t: Templates | None = None) -> Reading:
-    """One frame -> Reading. Anything unexpected (wrong size, no frame, an
-    exception) reads as `unknown`, which is not ready."""
+    """Read one frame. Anything unexpected (wrong size, no frame, an exception) is `unknown`."""
     try:
         return _read(bgr, t or templates())
     except Exception as exc:                                    # noqa: BLE001
@@ -210,10 +176,10 @@ def _read(bgr, t: Templates) -> Reading:
 class ButtonFilter:
     """The time rule over single-frame readings.
 
-    `ready` needs READY_FRAMES consecutive ready frames, each within MAX_GAP_S
-    of the one before; one frame that is not ready clears it. `fresh(now)` says
-    whether the newest reading is recent enough to act on; the tap path asks
-    for both again at the moment it sends."""
+    `ready` needs READY_FRAMES consecutive ready frames, each within MAX_GAP_S of
+    the one before; one frame that is not ready clears it. `fresh(now)` says
+    whether the newest reading is recent enough to act on.
+    """
 
     READY_FRAMES = 2
     MAX_GAP_S = 0.5
@@ -258,23 +224,19 @@ class ButtonFilter:
 
 
 def tap_display() -> tuple[int, int]:
-    """The tap, in the 720x1280 display space live/actuator.Tap uses for card
-    and tile taps (wda_actuator.points divides by the same 720 x 1280)."""
+    """The tap in the 720x1280 display space that live/actuator.Tap uses."""
     return int(round(TAP_FRACTION[0] * DISPLAY_W)), int(round(TAP_FRACTION[1] * DISPLAY_H))
 
 
 def tap_frame_px() -> tuple[int, int]:
-    """Where that display-space tap falls back in the 549x976 frame (after the
-    integer rounding of the display coordinates), for the overlay."""
+    """The display-space tap mapped back to the 549x976 frame, after rounding, for the overlay."""
     x, y = tap_display()
     return int(round(x / DISPLAY_W * FRAME_W)), int(round(y / DISPLAY_H * FRAME_H))
 
 
 def tap_is_safe(x: float | None = None, y: float | None = None) -> tuple[bool, str]:
-    """The geometric promises about the tap point, checked where it is built and
-    again in the tests: inside the button's disc with a margin, in the arena
-    band (so the tray's mapping is never used), clear of every card slot and of
-    the emote button."""
+    """Check that the tap point is inside the disc with a margin, above the tray,
+    and clear of the card slots and the emote button."""
     if x is None or y is None:
         x, y = tap_display()
     fx, fy = x / DISPLAY_W, y / DISPLAY_H

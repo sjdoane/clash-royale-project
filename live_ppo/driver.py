@@ -1,78 +1,12 @@
 #!/usr/bin/env python3
-"""Run engine/perception/live/mvp_loop.py with the BC->PPO (ppo_bc26) checkpoint,
-without editing engine/.
+"""Run engine/perception/live/mvp_loop.py with a trained checkpoint, without editing engine/.
 
-Everything is done by wrapping the loop's module globals before calling its main():
-
-* Checkpoint adapter. ppo_bc26 is trained on deck 125,168,129,15,40,72,33,7
-  (Evo Skeletons, Hero Musketeer, Evo Cannon, ...): the net has the Hero
-  Musketeer ability head and its hand one-hots were only ever 125/168/129, never
-  the base ids 24/6/25 the live hand reader produces. `PPOPolicy` builds the net
-  with num_ability_slots=1 (loads with zero missing / unexpected keys) and remaps
-  the hand to the training ids before encoding. CRBAB templates and the hand
-  tracker keep the base 2.6 deck (CLASH_DECK unset at import).
-* Per-decision perception log (perception.jsonl), an overlay frame per decision
-  (overlay/), and one short "DECIDE" line per decision in live.log.
-* Optional fixes behind flags (off = the stock loop's observation):
-    --fill-clock    seconds_elapsed from the match start (stock: always 0, so the
-                    time scalar and the 2x/3x elixir-phase scalar never move)
-    --units yolo    units from video_dataset/detector v2 (YOLOv8s + side net)
-                    instead of CRBAB's detector
-    --tile-map tower  (default) detector row -> engine row by the tower-anchored map
-                    for the YOLO units and the tap inverse (live_ppo/tile_map.py),
-                    the same map as the hog26 BC data and the IL export; the stock
-                    offset1 = det + 1 puts every tower one row off
-    --ground calib  (default) YOLO unit ground point = box bottom-centre + the
-                    dev-fitted per-kind offset (unit_tracker.GROUND_OFFSET; troops
-                    +0.42 rows, flyers +0.36, buildings +1.52); --ground box = raw
-    --track-units   YOLO units through live_ppo/unit_tracker.py (low-confidence boxes
-                    count once they repeat, class/side vote, ground-point smoothing)
-    --tower-latch   a Princess tower whose bar reads unreadable after having read
-                    low is latched destroyed (stock: never destroyed, reads 1.0)
-    --hud-towers    opponent Princess HP from the numeral above each bar, as a
-                    fraction of the first full reading (live_ppo/hud_live.py;
-                    stock CRBAB never reads the ladder arena's bars); with it, our
-                    own Princesses from the numeral on our bars too (hud_live.
-                    OwnTowers; --no-own-towers leaves them to stock CRBAB) and
-                    our King from its numeral once its bar is drawn (hud_live.
-                    OwnKing; --no-own-king-num keeps the stock bar reading)
-    --hud-clock     seconds_elapsed from the on-screen countdown, overtime aware
-                    (falls back to the --fill-clock wall clock until it locks)
-    --elixir-est    digit | bar: the policy's elixir is a fractional estimate
-                    (live_ppo/elixir_estimate.py: dead reckoning between the
-                    integer reading's tick-overs; bar: plus the purple bar's
-                    fill) instead of the integer. Needs a match clock
-                    (--hud-clock or --fill-clock) for the 2x / 3x rate. Default
-                    off. The simulator's twin is --sim2real-elixir-est.
-    --opp-plays     opponent plays from YOLO enemy births (live_ppo/opp_plays.py)
-                    -> engine play recorder: fills the opponent cycle block and
-                    opp_elixir_spent (stock: both always zero)
-    --opp-spells    with --opp-plays: opponent spell casts too (live_ppo/opp_spells.py)
-    --no-opp-watch  with --opp-plays: skip the deploy-stopwatch path (live_ppo/opp_watch.py;
-                    on by default: time + tile of each troop/building play from the
-                    game's red stopwatch, card from the YOLO bodies born at it)
-    --no-opp-evidence        with --opp-plays: the readers without the evidence rules of
-                    2026-11-19 (spell casts, forms, YOLO-only plays; on by default,
-                    measured by live_ppo/eval/opp_plays_ab.sh)
-    --no-opp-spell-evidence  with --opp-spells: only the spell-cast rules off
-    --opp-state     with --opp-plays: the observation's opponent-state section
-                    (engine item 46, patch 0012; live_ppo/opp_state.py): opponent
-                    elixir estimate + confidence, Evolution counters, Hero/Champion
-                    ability state, our own evo charge and ability readiness
-    --save-raw N    save every Nth raw in-game frame to RUN/raw/
-    --record        the audit recording (live_ppo/RECORDING.md): every frame this hook sees,
-                    saved off the perception thread to RUN/raw/f<index>.jpg with a
-                    timestamp row per frame in RUN/raw/frames.jsonl, and the detector's
-                    live boxes in RUN/raw.yolo.jsonl. In-game frames are the exact JPEG
-                    bytes the YOLO side-car was sent. --record-every N keeps every Nth
-                    in-game frame. play_live.py turns it on by default.
-    --dump-obs      append every decision's observation to RUN/obs.f32
-    --obs-v2 MODE   observation v2 tail (training/obs_v2.py, live_ppo/obs_tail.py): the
-                    last plays of both sides (card, tile, age), our next card, our spells
-                    in the air, appended after the engine observation. auto (default):
-                    on when the checkpoint was trained with it; on / off. --obs-v2-names
-                    all | spells | none picks which opponent card names it carries
-                    (default spells: troops and buildings show as an unknown card).
+The driver patches the loop's module globals before calling its main(). It remaps the
+live hand to the checkpoint's training deck ids (the hand reader reports base ids
+24/6/25, the net was trained on the Evo and Hero ids 125/168/129), swaps in the
+readers from live_ppo/ (units, towers, clock, elixir, opponent plays, Hero ability),
+wraps the actuator, and logs every decision to perception.jsonl, overlay/ and a
+"DECIDE" line in live.log. Each reader has its own flag; see --help.
 
 Usage: driver.py --run-dir DIR [driver flags] -- <mvp_loop args>
 """
@@ -80,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import struct
 import subprocess
 import sys
@@ -89,8 +24,8 @@ from dataclasses import replace
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-# CR_ENGINE: an engine root other than REPO/engine, e.g. a scratch copy with
-# patches/pending applied and built (gen-2). Its perception/ and python_ai/ are used.
+# CR_ENGINE: an engine root other than REPO/engine (e.g. a patched build); its perception/
+# and python_ai/ are used.
 ENGINE = Path(os.environ.get("CR_ENGINE") or (REPO / "engine")).resolve()
 PERC = ENGINE / "perception"
 os.environ.pop("CLASH_DECK", None)       # base 2.6 deck for the CRBAB hand reader
@@ -113,7 +48,7 @@ ap.add_argument("--tile-map", choices=("offset1", "tower"), default="tower",
 ap.add_argument("--ground", choices=("calib", "box"), default="calib",
                 help="YOLO unit ground point: calib = box bottom-centre + the dev-fitted "
                      "per-kind offset (unit_tracker.GROUND_OFFSET: troop / flyer / building); "
-                     "box = the side-car's raw box bottom-centre tile (old behaviour)")
+                     "box = the side-car's raw box bottom-centre tile")
 ap.add_argument("--track-units", action="store_true",
                 help="YOLO units through live_ppo/unit_tracker.py: the side-car also returns "
                      "low-confidence boxes, which count once they repeat on the same track; "
@@ -129,12 +64,12 @@ ap.add_argument("--own-deck-prior", action="store_true",
                 help="--track-units: a unit on our side must be one of our deck's (off: no "
                      "measured gain on the held-out videos)")
 ap.add_argument("--cloaked-rows", choices=("on", "off"), default="on",
-                help="on (default since 2026-11-27): give the cloaked cards (Royal Ghost 47 / "
-                     "136) the observation row the engine shows when the ghost is revealed "
-                     "(live_ppo/cloaked_rows.py); the stock card table has none, so every "
-                     "detected ghost was dropped. off: the old behaviour (dropped)")
+                help="on (default): give the cloaked cards (Royal Ghost 47 / 136) the "
+                     "observation row the engine shows when the ghost is revealed "
+                     "(live_ppo/cloaked_rows.py). The stock card table has none, so off "
+                     "drops every detected ghost")
 ap.add_argument("--cloaked-always", action="store_true",
-                help="with --cloaked-rows on, pass EVERY ghost box, the cloaked (walking) ones "
+                help="with --cloaked-rows on, pass every ghost box, the cloaked (walking) ones "
                      "too. Off (default): a ghost box reaches the observation only while the "
                      "simulator would show it, from its first hit to 1.8 s after its last "
                      "(live_ppo/cloaked_gate.py)")
@@ -143,29 +78,27 @@ ap.add_argument("--body-rows", choices=("on", "on-confirmed", "rows", "off"), de
                      "Golem splits, Cursed Hog, the Rascal Boy and Girls, the reborn Phoenix "
                      "and its egg) the observation row the engine shows for that body instead "
                      "of the parent card's (live_ppo/body_rows.py); every other unit is "
-                     "encoded byte for byte as before. on: rows, plus the classes dropped "
-                     "today (Elixir Golem big / mid, Goblin Brawler, Phoenix, the Hero "
+                     "encoded as with off. on: rows, plus the classes that map to no card "
+                     "(Elixir Golem big / mid, Goblin Brawler, Phoenix, the Hero "
                      "Barbarian Barrel's Barbarian) reach the tracker and the observation; "
                      "they then take part in the tracker's class-agnostic NMS and matching, "
-                     "so units overlapping them can change. on-confirmed is the default since "
-                     "2026-11-27 (coordinator ruling; --body-rows rows is the revert to the earlier "
-                     "default); off: the encoder as before "
-                     "(runs/live_1127/encoder_fixes). on-confirmed: on without Goblin Brawler "
+                     "so units overlapping them can change. off: the plain encoder. "
+                     "on-confirmed (default): on without Goblin Brawler "
                      "(39 %% of its boxes wrong), and an Elixir Golem / Phoenix / Hero Barbarian "
                      "box reaches the tracker only when a box of the same card stood within 1.5 "
                      "tiles on one of the 3 frames before (body_rows.ProxyConfirm)")
 ap.add_argument("--trained-on", default=os.environ.get("CR_LIVE_TRAINED_ON") or None, metavar="BUILD",
-                help="2026-11-27: the loop's --checkpoint picks the engine, CR_P0088 and the Ghost mode "
+                help="the loop's --checkpoint picks the engine, CR_P0088 and the Ghost mode "
                      "it was trained with from its run's launch.txt (live_ppo/engine_pick.py); the "
                      "driver refuses an engine / CR_P0088 that differ. A checkpoint without a "
-                     "launch.txt (the main run g2_ppo_s2r) keeps today's behaviour. Use this (or "
-                     "CR_LIVE_TRAINED_ON) only when the launch.txt block cannot be told, e.g. "
-                     "latest.pth: gen2_l names the run's last block on build/gen2_l")
+                     "launch.txt runs with the engine as given. Use this (or "
+                     "CR_LIVE_TRAINED_ON) to name the launch.txt block when the checkpoint "
+                     "path cannot tell it, e.g. latest.pth")
 ap.add_argument("--bush-goblins", choices=("auto", "on", "off"), default="auto",
                 help="the two goblins a Suspicious Bush lets out (boxed as goblin / spear-goblin) "
                      "get the training engine's Bush Goblin row, id 1011 (live_ppo/bush_goblins.py; "
                      "needs --track-units). auto (default): on for a checkpoint trained with "
-                     "bushpop (gen2_l), off otherwise, so other checkpoints encode as before")
+                     "bushpop, off otherwise")
 ap.add_argument("--compare-yolo", action="store_true",
                 help="run YOLO beside CRBAB for the overlay/log, without feeding it")
 ap.add_argument("--tower-latch", action="store_true")
@@ -175,12 +108,11 @@ ap.add_argument("--decision-hz", type=float, default=0.0,
                      "decision_ticks or decision_hz, else 1.0)")
 ap.add_argument("--decision-ticks", type=int, default=0,
                 help="engine ticks (0.1 s) per decision, e.g. 5 = 2 Hz (0 = the checkpoint's "
-                     "`decision_ticks` metadata, which gen-2 checkpoints carry; a checkpoint "
-                     "without it runs at 1 Hz as before). live_ppo/decision_rate.py has the order "
+                     "`decision_ticks` metadata, which v3 checkpoints carry; a checkpoint "
+                     "without it runs at 1 Hz). live_ppo/decision_rate.py has the order "
                      "and the measured loop budget")
 ap.add_argument("--temp", type=float, default=1.0,
-                help="sampling temperature for both heads (FirstLight-Zero: 0.5 beat 1.0 "
-                     "by 66 Elo and argmax by 18); ignored with --greedy. A v3 checkpoint: the "
+                help="sampling temperature for both heads; ignored with --greedy. A v3 checkpoint: the "
                      "WHAT (which card) and WHERE temperature, set inside the net; its WHEN "
                      "head has --when-temp / --when-bias")
 ap.add_argument("--when-temp", type=float, default=None,
@@ -193,7 +125,7 @@ ap.add_argument("--tactical-officer", action="store_true",
                 help="v3 checkpoints only: turn the tactical officer back on (the advisor "
                      "that places Cannon / Fireball / Giant instead of the WHERE head). Off by "
                      "default for v3 whatever the loop's --no-tactical says (live_ppo/"
-                     "policy_v3.py); for older checkpoints the loop's flag decides, as before")
+                     "policy_v3.py); for older checkpoints the loop's flag decides")
 ap.add_argument("--pending-mask", choices=("auto", "on", "off"), default="auto",
                 help="a card whose placement is still in flight (issued, not yet seen leaving "
                      "its slot: play_watch) cannot be chosen again and is shown as the "
@@ -205,20 +137,20 @@ ap.add_argument("--solvency-gate", action="store_true",
                      "it (shipping.USE_SOLVENCY_GATE = False) and it vetoed plays the net chose")
 ap.add_argument("--leak-floor", type=float, default=None,
                 help="at or above this elixir the no-op is masked, so the net must pick a card "
-                     "(its own card and placement heads choose which/where). The gen-1 policy "
+                     "(its own card and placement heads choose which/where). A v1 / v2 policy "
                      "holds with P(no-op) ~0.9 on a full bar when the opponent is passive, in the "
                      "sim too. 0 or >10 disables. Default 10; for a v3 checkpoint the default is "
                      "off, and a value forces its WHEN coin to 'play' instead")
 ap.add_argument("--forced-lane", action="store_true",
-                help="v3 with --leak-floor only (2026-11-27 livefix): on a decision the leak floor "
-                     "FORCED, restrict the tile to one side (live_ppo/forced_lane.py). Threat = an "
+                help="v3 with --leak-floor only: on a decision the leak floor "
+                     "forced, restrict the tile to one side (live_ppo/forced_lane.py). Threat = an "
                      "enemy unit on our half or in the river (enemy count channel, rows 0-17); side "
                      "= the lane (x < 8.5 left) of the threat nearest its lane's Princess Tower; "
                      "cells = that lane's half on rows 0-17; no threat: behind the King (rows 0-2, "
                      "x 5-12). ANDed with the drawn card's legal and tappable cells, the net's own "
                      "placement logits sampled over the rest; nothing left = unrestricted. Card, "
                      "WHEN coin and unforced decisions unchanged. Logged as v3.forced_lane. Off: "
-                     "nothing is installed (bit-identical)")
+                     "nothing is installed")
 ap.add_argument("--overlay-every", type=int, default=1)
 ap.add_argument("--hand", choices=("screen", "tracker"), default="screen",
                 help="hand fed to the policy and used for taps: the per-frame screen read "
@@ -242,7 +174,7 @@ ap.add_argument("--no-play-watch", action="store_true",
                      "not caught up with, and prints the landed count at the end")
 ap.add_argument("--allow-empty-slot", action="store_true",
                 help="off: the rule that a slot whose raw read is blank (its card still "
-                     "arriving) cannot be chosen. Live 093139: 4 placements tapped an empty slot")
+                     "arriving) cannot be chosen")
 ap.add_argument("--no-front-guard", action="store_true",
                 help="send the taps even when iPhone Mirroring could not be brought to the "
                      "front (default: no tap is sent, since it would click another app)")
@@ -252,12 +184,12 @@ ap.add_argument("--loop-frames", type=Path, default=None,
 ap.add_argument("--loop-from", type=int, default=0)
 ap.add_argument("--inject-stall-at", type=float, default=None,
                 help="guard test, --loop-frames only: the frame source blocks forever "
-                     "this many seconds in (reproduces 2026-11-17's frozen capture)")
+                     "this many seconds in (simulates a frozen capture)")
 ap.add_argument("--max-board-age-ms", type=float, default=1000.0,
                 help="hard tap guard: no tap on a board older than this (stock 2000)")
 ap.add_argument("--tap-gap-ms", type=int, default=150,
-                help="pause between the card tap and the arena tap (stock 80; at 80 the "
-                     "game showed 'No card selected' twice in one Training Camp match)")
+                help="pause between the card tap and the arena tap (stock 80, at which the "
+                     "game sometimes shows 'No card selected')")
 ap.add_argument("--tap-hold-ms", type=int, default=80, help="touch hold per tap (stock 60)")
 ap.add_argument("--tap-mode", choices=("click", "drag"), default="click",
                 help="click: card tap then arena tap (stock). drag: one touch, pressed on the "
@@ -267,7 +199,7 @@ ap.add_argument("--drag-ms", type=int, default=60,
                 help="--tap-mode drag: duration of the drag from the card to the target")
 ap.add_argument("--pocket-mask", action="store_true",
                 help="open the policy's WHERE mask to the pocket (engine rows 16-22 of a lane whose enemy "
-                     "Princess is dead) once the death is CONFIRMED (live_ppo/pocket_live.py, needs "
+                     "Princess is dead) once the death is confirmed (live_ppo/pocket_live.py, needs "
                      "--hud-towers); a lane closes again after the game refuses a pocket tile. Default off")
 ap.add_argument("--pocket-confirm-s", type=float, default=1.0,
                 help="--pocket-mask: seconds the destroyed latch must hold with no numeral read")
@@ -290,31 +222,28 @@ ap.add_argument("--opp-plays", action="store_true",
 ap.add_argument("--opp-spells", action="store_true",
                 help="--opp-plays also takes opponent spell casts (implies --opp-plays)")
 ap.add_argument("--keep-spent", action="store_true",
-                help="old behaviour: our elixir-spent total keeps counting across the matches of one "
+                help="our elixir-spent total keeps counting across the matches of one "
                      "launch (the ledger is created once). Default: the total restarts at each match, "
-                     "as the simulator's does. Live 20261123-004549: by match 4 the policy was fed "
-                     "186 spent at 35 s and stopped playing.")
+                     "as the simulator's does; a run-long total far outside the trained range "
+                     "stops the policy playing.")
 ap.add_argument("--no-opp-watch", action="store_true",
                 help="--opp-plays without the deploy-stopwatch path (YOLO births only)")
 ap.add_argument("--no-opp-evidence", action="store_true",
-                help="--opp-plays without the evidence rules of 2026-11-19 (the readers as before)")
+                help="--opp-plays without the evidence rules (spell casts, forms, YOLO-only plays)")
 ap.add_argument("--no-opp-spell-evidence", action="store_true",
                 help="--opp-spells without the spell-cast evidence rules; the troop rules stay")
 ap.add_argument("--opp-rules", default="own_units,badge_marks,three_musk,rage,gang_bodies",
-                help="comma list of play-reader rules of 2026-11-27 to switch on; all five on by "
-                     "default since 2026-11-27 (coordinator ruling); --opp-rules "
-                     "own_units,badge_marks,three_musk is the revert to the earlier default, "
-                     "--opp-rules '' turns every rule off "
-                     "(live_ppo/opp_plays.py, test live_ppo/eval/test_opp_rules.py, replay "
-                     "live_ppo/eval/opp_rules_replay.py): own_units (our own deck's units near "
+                help="comma list of play-reader rules to switch on (default: all five; "
+                     "--opp-rules '' turns every rule off; live_ppo/opp_plays.py): "
+                     "own_units (our own deck's units near "
                      "their stopwatch do not name it), badge_marks (a red stopwatch drawn over "
                      "their unit's level badge on our half is not a play), three_musk (2+ "
                      "musketeers born together on their half are Three Musketeers), rage (a stopwatch with a YOLO rage box on it is their Rage, unless "
                      "a known deck lacks Rage), gang_bodies (Goblin Gang needs 4 of its bodies)")
 ap.add_argument("--opp-state", action="store_true",
-                help="fill the opponent-state section (engine item 46; needs an engine with "
-                     "patch 0012; implies --opp-plays). On by itself, with --opp-spells, for a "
-                     "generation-2 (v3) checkpoint: it was trained with that section filled")
+                help="fill the observation's opponent-state section (needs an engine that has "
+                     "it; implies --opp-plays). On by itself, with --opp-spells, for a "
+                     "v3 checkpoint: it was trained with that section filled")
 ap.add_argument("--no-opp-state", action="store_true",
                 help="v3 checkpoint: leave the opponent-state section at zero and do not turn "
                      "--opp-plays / --opp-spells on for it (the model never saw that; for "
@@ -326,8 +255,7 @@ ap.add_argument("--obs-v2", choices=("auto", "on", "off"), default="auto",
                      "trained without it ignores it either way")
 ap.add_argument("--obs-v2-names", choices=("all", "spells", "none"), default=None,
                 help="which opponent card names the tail carries: spells only (default; troop and "
-                     "building plays show as an unknown card with time and tile: on live match 2 "
-                     "the reader named 19 of 25 troop plays right), all, or none. Must match the "
+                     "building plays show as an unknown card with time and tile), all, or none. Must match the "
                      "`names` of the obs_v2_noise the policy was trained with: a v3 checkpoint "
                      "carries it, so its value is the default and any other is refused")
 ap.add_argument("--save-raw", type=int, default=0, metavar="N",
@@ -342,7 +270,7 @@ ap.add_argument("--record-every", type=int, default=1, metavar="N",
 ap.add_argument("--record-board", action="store_true",
                 help="with --record, save the tracked board for each saved battle frame for the live viewer")
 ap.add_argument("--levels", default=None, metavar="OC,OT,PC,PT",
-                help="gen-2 engines only (engine item 44): own card, own tower, opponent card, "
+                help="engines with a level section only: own card, own tower, opponent card, "
                      "opponent tower level for the observation's level section, e.g. 11,11,15,15 "
                      "(the King level is shown on each King Tower). Default: the engine's "
                      "tournament level for all four. Ignored by an engine without the section.")
@@ -360,24 +288,24 @@ ap.add_argument("--loop-timestamps", action="store_true",
                      "run's is about 11): without it such a match replays in slow motion and "
                      "every timed rule sees stretched time")
 ap.add_argument("--ability", choices=("off", "log", "tap"), default="log",
-                help="generation-2 (v3) checkpoints only: the Hero ability button. log (default) = "
+                help="v3 checkpoints only: the Hero ability button. log (default) = "
                      "read the button every frame (live_ppo/ability_button.py), fill the "
                      "observation's own-ability fields from it, mask the policy's ability head by "
                      "it, and log / draw the press it would make -- nothing is sent. tap = also "
                      "send the press (one tap on the button) when the loop runs with --act. "
-                     "off = as before this reader existed (the head's draw is logged only). "
+                     "off = no reader (the head's draw is logged only). "
                      "Ignored for any other checkpoint")
 ap.add_argument("--afford-project", action="store_true",
-                help="DEFAULT OFF; not for the standard command. Projected affordability "
-                     "(runs/imit_timing_1126/AFFORD_RULE.txt s1/s4): a card is offered when its cost "
+                help="off by default. Projected affordability "
+                     "(the rule of training/fix/afford_lead.py): a card is offered when its cost "
                      "<= P = min(E_view + (1/28)*MULT*13, 10) (E_view = the observation's elixir after "
                      "the plays in flight; 0 -> no projection), since the game queues a release that is a "
                      "fraction of a second short. Only for a checkpoint trained with the rule. Refuses "
                      "--solvency-gate; PlayWatch waits 1.3 s longer for the slot to empty; logs E_view, "
                      "MULT, P, cost per decision (perception.jsonl 'afford') and RUN/afford.json")
 ap.add_argument("--pending-spend", action="store_true",
-                help="DEFAULT OFF. Our own spend the HUD digit does not show yet "
-                     "(live_ppo/pending_spend.py; runs/live_1128/LIVE_FIX_PENDING_SPEND.md): after a "
+                help="off by default. Our own spend the HUD digit does not show yet "
+                     "(live_ppo/pending_spend.py): after a "
                      "play (or a Hero ability press) of cost c, the policy's elixir is the reading minus c "
                      "until the digit has fallen at least c-1 below what it would be without that play "
                      "(regeneration and our other drops counted) on 2 boards in a row, or 2.5 s pass, or "
@@ -391,7 +319,7 @@ for _r in _OPP_RULE_ON:
         ap.error(f"--opp-rules: unknown rule {_r!r} (known: own_units, badge_marks, three_musk, rage, gang_bodies)")
 if ours.afford_project and ours.solvency_gate:
     raise SystemExit("--afford-project: the solvency gate checks the bar against the cost; it is not "
-                     "written for the projected rule, so the two cannot be combined (AFFORD_RULE.txt s4b)")
+                     "written for the projected rule, so the two cannot be combined")
 ours.opp_plays = ours.opp_plays or ours.opp_spells or ours.opp_state
 try:
     # clashroyalebuildabot's detector logs "Setting state..." at DEBUG on every frame.
@@ -423,14 +351,12 @@ TRAIN_DECK = [125, 168, 129, 15, 40, 72, 33, 7]
 BASE_TO_TRAIN = {24: 125, 6: 168, 25: 129}
 NAME = {i: E.get_card_info(i)["name"] for i in TRAIN_DECK + [24, 6, 25]}
 
-# ----------------------------------------------------------------- engine per checkpoint
-# 2026-11-27 (gen2_l live prep): the loop's --checkpoint names the engine, the CR_P0088 switches and
-# the Ghost mode it was trained with (live_ppo/engine_pick.py, from its run's launch.txt). Without a
-# launch.txt (the main run runs/g2_ppo_s2r, imitation models) or without --checkpoint (state_pipeline)
-# there is no profile and nothing here changes. A profile must match the engine loaded above
-# (CR_ENGINE) and CR_P0088, or the driver refuses; cloakboard forces --cloaked-always (that sim draws
-# every Ghost, cloaked too); bushboard needs the stock row 85 (the walking Bush); bushpop turns
-# --bush-goblins auto on.
+# The loop's --checkpoint names the engine, the CR_P0088 switches and the Ghost mode it was
+# trained with (live_ppo/engine_pick.py, from its run's launch.txt). Without a launch.txt or
+# without --checkpoint there is no profile and nothing here changes. A profile must match the
+# engine loaded above (CR_ENGINE) and CR_P0088, or the driver refuses; cloakboard forces
+# --cloaked-always (that sim draws every Ghost, cloaked too); bushboard needs the stock row 85
+# (the walking Bush); bushpop turns --bush-goblins auto on.
 import engine_pick  # noqa: E402
 
 PROFILE = None
@@ -489,7 +415,6 @@ if BUSH_ON and not ours.track_units:
     raise SystemExit("--bush-goblins needs --track-units (the rule reads the tracker's tracks)")
 
 
-# ----------------------------------------------------------------- YOLO side-car
 JPEG_QUALITY = 92
 
 
@@ -518,8 +443,7 @@ class Yolo:
 
 
 def encode_jpeg(bgr):
-    """The one JPEG encoding of a perception frame: sent to the YOLO side-car and,
-    with --record, written to RUN/raw/ unchanged."""
+    """JPEG of a perception frame: sent to the YOLO side-car and, with --record, saved unchanged."""
     ok, buf = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
     return buf.tobytes()
 
@@ -528,9 +452,8 @@ _YOLO_ID = {}
 
 
 def yolo_card_id(cls: str):
-    """YOLO class (hog-rider, skeleton-ev1, musketeer-hero) -> engine base card id,
-    or None for spells/projectiles/unmapped. Base ids: the encoder's attribute table
-    excludes Evolutions."""
+    """Engine base card id of a YOLO class (hog-rider, skeleton-ev1), or None for spells and
+    unmapped classes. Base ids, because the encoder's attribute table excludes Evolutions."""
     if cls in _YOLO_ID:
         return _YOLO_ID[cls]
     base = cls
@@ -552,8 +475,8 @@ def yolo_card_id(cls: str):
 if ours.body_rows != "off":
     import body_rows  # noqa: E402
 if ours.body_rows == "on":
-    # live_ppo/body_rows.py: classes that map to no card today get a real proxy id of the
-    # body's own kind (troop / fly), for the unit path only; their rows come in EvoEncoder
+    # classes that map to no card get a proxy id of the body's own kind (troop / fly), for the
+    # unit path only; their rows are added in EvoEncoder
     _YOLO_ID.update(body_rows.PROXY)
 PROXY_GATE = None
 if ours.body_rows == "on-confirmed":
@@ -566,11 +489,9 @@ import live.wda_actuator as _WA  # noqa: E402
 _WA.TAP_GAP_S = ours.tap_gap_ms / 1000
 _WA.TOUCH_HOLD_S = ours.tap_hold_ms / 1000
 
-# Command -> execution latency log (live_ppo/latency_report.py reads it). One JSON
-# line per event, all times time.perf_counter() seconds: "board" = a perceived
-# in-game board (capture time, screen hand, elixir), "decide" = a play the policy
-# chose on a board, "enq" = the play handed to the actuator, "tap" = the click pair
-# actually sent (start/end).
+# Latency log read by live_ppo/latency_report.py. One JSON line per event, times in
+# time.perf_counter() seconds: "board" = a perceived in-game board, "decide" = a play the
+# policy chose, "enq" = the play handed to the actuator, "tap" = the click pair sent.
 import threading  # noqa: E402
 
 LAT = open(RUN / "latency.jsonl", "a", buffering=1)
@@ -587,10 +508,10 @@ sys.path.insert(0, str(REPO / "live_ppo"))
 import play_watch  # noqa: E402
 
 PLAYS = None if ours.no_play_watch else play_watch.PlayWatch()
-# --afford-project (AFFORD_RULE.txt; same constants as the sim hook runs/pocket_1126/fix/afford_lead.py)
-AFF_REGEN = 1.0 / 28.0           # elixir per tick at 1x (gen2_j GameManager.h:251; 2.8 s per elixir)
-AFF_DMIN = 13                    # ticks (low end of the trained act delay 13,15,1; a constant)
-AFF_QUEUE_S = AFF_DMIN / 10.0    # longest queue wait the projection allows (shortfall <= G = 13 ticks of regen)
+# --afford-project; same constants as the sim hook training/fix/afford_lead.py
+AFF_REGEN = 1.0 / 28.0           # elixir per tick at 1x (engine GameManager.h; 2.8 s per elixir)
+AFF_DMIN = 13                    # ticks: low end of the trained actuation delay
+AFF_QUEUE_S = AFF_DMIN / 10.0    # longest queue wait the projection allows
 _AFF = {"last": None, "decisions": 0, "differ": 0, "plays": [], "p_only": 0}
 if ours.afford_project and PLAYS is not None:
     # a queued release empties its slot up to AFF_QUEUE_S later than usual; its cost stays owed while open
@@ -602,12 +523,10 @@ _BLANK_SINCE = [None] * 4        # per slot: when its raw read turned blank
 _EMPTY = {"slots": []}           # slots the policy may not choose on the board being decided
 _INFLIGHT = {"slots": {}, "applied": []}   # slots holding a card already on its way (--pending-mask)
 
-# ----------------------------------------------------------------- the checkpoint's kind
-# Some defaults depend on what the loop is about to load (live_ppo/policy_v3.py): a
-# generation-2 (v3) checkpoint carries its tail names and runs without the gen-1
-# crutches. The blob named by the loop's --checkpoint is read once, the first time a
-# default is needed; without --checkpoint (state_pipeline) nothing is read and every
-# default is the old one.
+# Some defaults depend on the checkpoint the loop will load (live_ppo/policy_v3.py): a v3
+# checkpoint carries its tail names and runs without the v1 / v2 live guards. The blob is
+# read once, the first time a default is needed; without --checkpoint every default is the
+# v1 one.
 import policy_v3  # noqa: E402
 import forced_lane  # noqa: E402  (--forced-lane; pure numpy)
 
@@ -635,7 +554,7 @@ def _ckpt():
                                     driver_deck=TRAIN_DECK)
                 except policy_v3.V3Error as ex:
                     raise SystemExit(f"v3 checkpoint refused: {ex}") from ex
-            # afford_lead marker <-> --afford-project (live_ppo/afford_marker.py, 2026-11-26 pm; read-only)
+            # a checkpoint trained with afford_lead needs --afford-project, and only it may use it
             import afford_marker  # noqa: PLC0415
             _am = afford_marker.check(path, blob, ours.afford_project)
             if _am:
@@ -645,7 +564,6 @@ def _ckpt():
 
 
 def _settings(kind, blob):
-    """policy_v3.settings from this command line, for a checkpoint of this kind."""
     try:
         return policy_v3.settings(
             kind, blob, names=ours.obs_v2_names, leak_floor=ours.leak_floor,
@@ -657,7 +575,6 @@ def _settings(kind, blob):
 
 
 def SET():
-    """The settings for the loop's --checkpoint (old defaults without one)."""
     if "set" not in _CK:
         blob, kind = _ckpt()
         _CK["set"] = _settings(kind, blob)
@@ -684,13 +601,10 @@ if _ckpt()[1] == policy_v3.V3:
 class Recorder:
     """--record: the audit recording of a run (layout: live_ppo/RECORDING.md).
 
-    frame() is called once per frame the perception hook (bgs) sees, on the perception
-    thread; it only queues. One background thread writes the JPEGs, one row per frame in
-    raw/frames.jsonl (after that frame's file is complete) and the live detector boxes in
-    raw.yolo.jsonl. In-game frames arrive already encoded: the same bytes go to the YOLO
-    side-car, so recording adds no encode to the perception thread. If the disk falls
-    more than MAX_PENDING frames behind, frames are dropped (row kept, "dropped": true)
-    rather than slowing perception."""
+    frame() runs on the perception thread and only queues; a background thread writes the
+    JPEGs, raw/frames.jsonl (a row once its file is complete) and raw.yolo.jsonl. If the
+    disk falls more than MAX_PENDING frames behind, frames are dropped (row kept,
+    "dropped": true) rather than slowing perception."""
 
     MAX_PENDING = 256           # ~40 MB of queued JPEGs
     MENU_TAIL_S = 3.0           # non-game frames: all of them this long after the last in-game frame,
@@ -718,8 +632,7 @@ class Recorder:
         self.th.start()
 
     def frame(self, fi, wall_ms, in_game, screen, match, since_start_s, rgb, bgr):
-        """Queue one perception frame. Returns the JPEG bytes when this frame was
-        encoded here (an in-game frame that is being saved), for the YOLO side-car."""
+        """Queue one frame. Returns the JPEG bytes of a saved in-game frame, for the YOLO side-car."""
         t0 = _W.get("t0")
         t_perf = (t0 + wall_ms / 1000.0) if t0 is not None else time.perf_counter()
         row = {"seq": self.seq, "frame": int(fi), "file": None, "wall_time_ms": round(float(wall_ms), 3),
@@ -752,8 +665,7 @@ class Recorder:
         return jpeg
 
     def dets(self, fi, wall_ms, dets):
-        """The boxes the live side-car returned for this frame (everything it sent,
-        i.e. down to the side-car's own --conf), in the .yolo.jsonl cache format."""
+        """Queue the side-car's boxes for this frame (down to its own --conf), in .yolo.jsonl format."""
         self.q.put(("d", {"frame": int(fi), "t": round(float(wall_ms) / 1000.0, 3), "battle": True,
                           "dets": dets}, None))
 
@@ -815,12 +727,10 @@ class Recorder:
               f"of {self.seq} seen, {self.bytes / 1e6:.0f} MB, {self.dropped} dropped -> {self.dir}")
 
 
-# ----------------------------------------------------------------- the Hero ability
-# Generation-2 (v3) checkpoints only: with any other checkpoint, or --ability off,
-# ABIL stays None and nothing below is installed. ability_button.py reads whether
-# our Hero's button is on screen and ready; ability_watch.py follows a press the
-# way play_watch follows a placement; ability_tap.py sends the one tap through the
-# actuator's own worker. --ability log (the default) does everything but send.
+# The Hero ability, v3 checkpoints only: otherwise, or with --ability off, ABIL stays None
+# and nothing below is installed. ability_button.py reads the button, ability_watch.py
+# follows a press, ability_tap.py sends the tap through the actuator's worker.
+# --ability log does everything but send.
 ABIL = None            # ability_watch.AbilityWatch: the press tracker
 ABIL_BTN = None        # ability_button.ButtonFilter: the reader's time rule
 AB = None              # the ability_button module
@@ -831,7 +741,7 @@ _ABILITY_TAG = "ability"     # the ledger tag of an ability press (placements ar
 
 
 def _ability_in_battle():
-    """The loop's debounced match gate AND the newest frame's own screen read."""
+    """The loop's debounced match gate and the newest frame's own screen read."""
     return bool(_ABIL["in_match"] and _ABIL["in_game"])
 
 
@@ -879,7 +789,7 @@ def _ability_setup():
     if mode != "tap":
         return
 
-    # ---- sending: everything below exists only with --ability tap and --act
+    # everything below exists only with --ability tap and --act
     from live import elixir_ledger as _ELA  # noqa: PLC0415
     record_play, update = _ELA.ElixirLedger.record_play, _ELA.ElixirLedger.update
 
@@ -891,10 +801,8 @@ def _ability_setup():
             safe=AB.tap_is_safe(), disabled=ABIL.disabled)
 
     def _sent(press):
-        # The bar will drop by the ability's cost. The ledger is told, so the drop
-        # is matched to this press and not booked as a card (a 3 would read as a
-        # Cannon); _ledger_update takes it out of `spent` again, which in the
-        # simulator counts cards only (ElixirStatsCollector::onCardPlayed).
+        # Tell the ledger, so the bar drop is matched to this press and not booked as a card;
+        # _ledger_update takes it out of `spent` again, which in the simulator counts cards only.
         led = _ABIL["ledger"]
         if led is not None:
             record_play(led, press.cost, tag=_ABILITY_TAG)
@@ -929,7 +837,7 @@ _ability_setup()
 
 
 def _ability_frame(in_game, bgr, cap, fi, elixir, hud):
-    """One board for the button reader and the press tracker (perception thread)."""
+    """Feed one board to the button reader and the press tracker (perception thread)."""
     t = time.perf_counter() if cap is None else cap
     _ABIL["in_game"] = bool(in_game)
     t0 = time.perf_counter()
@@ -948,8 +856,7 @@ def _ability_frame(in_game, bgr, cap, fi, elixir, hud):
 
 
 def _ability_now(gs):
-    """The ability's state for one decision: what the observation's own-ability
-    fields say and what masks the policy's ability head (the same values)."""
+    """The ability's state for one decision: the observation's own-ability fields and the head mask."""
     now = time.perf_counter()
     present = ABIL.present(now)
     blocked = ABIL.blocked()
@@ -960,7 +867,7 @@ def _ability_now(gs):
 
 
 def _ability_decide(gs, d, ab):
-    """After the card decision: issue the press the policy asked for, or say why not."""
+    """After the card decision, issue the press the policy asked for or log why not."""
     if not ab.get("want"):
         return
     _ABIL["want"] += 1
@@ -1037,9 +944,8 @@ def _wa_play(self, slot, tile_x, tile_y, **k):
 
 _WA.WdaActuator.play = _wa_play
 
-# One row mapping for observations and taps (live_ppo/tile_map.py). offset1 leaves
-# the engine's actuator untouched; tower replaces its engine->detector inverse so a
-# policy's engine tile lands on the arena row the units were read from.
+# One row mapping for observations and taps (live_ppo/tile_map.py). tower replaces the
+# actuator's engine-to-detector inverse so an engine tile lands on the row units are read from.
 sys.path.insert(0, str(REPO / "live_ppo"))
 from tile_map import det_to_engine_row, engine_to_det_row  # noqa: E402
 if ours.tile_map == "tower":
@@ -1060,7 +966,7 @@ from unit_tracker import ground_tile  # noqa: E402
 UNIT_KIND = None
 if ours.ground == "calib":
     def UNIT_KIND(cls):
-        """troop / fly / bld for the ground-point offset (engine card table), None = unmapped."""
+        """troop / fly / bld for the ground-point offset, None = unmapped."""
         cid = yolo_card_id(cls)
         if cid is None:
             return None
@@ -1082,7 +988,7 @@ if ours.track_units:
     _OWN_BASE_IDS = {_TRAIN_TO_BASE.get(c, c) for c in TRAIN_DECK}
 
     class _OwnDeck:
-        """`base class in deck` for the tracker: our deck's units, by engine base card id."""
+        """Our deck's units by engine base card id, for the tracker's `cls in deck` test."""
         def __contains__(self, base_cls):
             return yolo_card_id(base_cls) in _OWN_BASE_IDS
 
@@ -1093,27 +999,23 @@ if ours.track_units:
         pocket_open=lambda: _POCKET["open"],
         allowed=(lambda side: _OWN_DECK if side == 0 else None) if ours.own_deck_prior else None)
 
-# A cloaked unit (Royal Ghost) is left out of the simulator's observation while it walks;
-# the detector boxes it in both states. The gate passes a ghost box only while it would be
-# revealed in the simulator (live_ppo/cloaked_gate.py). Off with --cloaked-rows off (the
-# ghost has no row, every box is dropped) or --cloaked-always.
+# The simulator hides a cloaked Royal Ghost while it walks; the detector boxes it in both
+# states. The gate passes a ghost box only while the simulator would show it.
 CLOAK_GATE = None
 if ours.cloaked_rows == "on" and not ours.cloaked_always:
     import cloaked_gate  # noqa: E402
     CLOAK_GATE = cloaked_gate.RevealGate(deploy=cloaked_gate.deploy_s(E))
     print(f"cloaked gate: on (deploy {CLOAK_GATE.deploy:.1f} s, reveal {CLOAK_GATE.reveal:.1f} s)")
 
-# --bush-goblins (live_ppo/bush_goblins.py): goblin tracks born at a Bush's pop are its Bush Goblins
+# --bush-goblins: goblin tracks born at a Bush's pop are its Bush Goblins
 BUSH_POPS = None
 if BUSH_ON:
     import bush_goblins  # noqa: E402
     BUSH_POPS = bush_goblins.BushPops()
 
-# iPhone Mirroring tap path, timed. The stock MirrorClient.tap_sequence activates the
-# app before every placement, and its frontmost check reads NSWorkspace, which never
-# updates in a process without a run loop, so every placement paid activate + a fixed
-# 0.25 s. Here the frontmost check reads the window server's on-screen order (a few
-# ms). Each posted event's duration is logged ("post") to find where the rest goes.
+# iPhone Mirroring tap path. NSWorkspace never updates in a process without a run loop,
+# so the frontmost check reads the window server's on-screen order instead. Each posted
+# event's duration is logged ("post").
 import capture.mirror as _CMR  # noqa: E402
 
 
@@ -1142,12 +1044,10 @@ def _wait_front(win, seconds):
 
 
 def _bring_front(win):
-    """Bring iPhone Mirroring to the front and see that it got there. Returns
-    how ("activate" / "open") or None. The stock MirrorWindow.activate() is not
-    used: it returns at once when NSWorkspace says the app is in front, and in
-    this process (no run loop) NSWorkspace still says what was in front when
-    the run started. Live 093139: another window was in front for 13 s, four
-    placements were clicked into it and none reached the game."""
+    """Bring iPhone Mirroring to the front and check it got there; returns "activate", "open" or None.
+
+    The stock MirrorWindow.activate() trusts NSWorkspace, which in this process still
+    reports the app that was in front when the run started."""
     try:
         from AppKit import NSWorkspace  # noqa: PLC0415
         for app in NSWorkspace.sharedWorkspace().runningApplications():
@@ -1232,11 +1132,10 @@ if ours.ledger_tol is not None:
     _EL.ElixirLedger.__post_init__ = _post
 
 if PLAYS is not None:
-    # The policy's elixir is the bar minus what is promised to taps the bar has
-    # not caught up with. The ledger keeps a play subtracted until a bar drop
-    # matches its cost, else for 4 s; the bar drains over two frames, so 14 of
-    # the 36 plays that landed in live 093139 never matched and were charged
-    # twice for 4 s, and the 9 that did not land were charged for 4 s too.
+    # The policy's elixir is the bar minus the cost of taps the bar has not caught up with.
+    # The stock ledger keeps a play subtracted until a bar drop matches its cost, else for
+    # 4 s; the bar drains over two frames, so many plays never match. PlayWatch decides
+    # from the hand tray instead.
     from live import elixir_ledger as _ELW  # noqa: E402
     _orig_record_play = _ELW.ElixirLedger.record_play
 
@@ -1246,8 +1145,7 @@ if PLAYS is not None:
 
     _ELW.ElixirLedger.record_play = _record_play
     if ABIL is not None and _ABIL["mode"] == "tap":
-        # The simulator debits the ability's cost on the tick it is activated
-        # (GameManager::activateChampionAbility); live it is owed from the press
+        # The simulator debits the ability on activation; live it is owed from the press
         # until the bar shows it, like a placement's cost.
         _ELW.ElixirLedger.unconfirmed_cost = property(lambda self: PLAYS.owed() + ABIL.owed())
     else:
@@ -1255,11 +1153,10 @@ if PLAYS is not None:
 
 if ours.pending_spend:
     # PlayWatch.owed() stops subtracting a play once one board shows the bar down by
-    # cost - 1; the HUD's drop animation flashes the digit to 0 for one frame, so a play
-    # was "paid" while the digit still showed the old value for 0.2-0.4 s and a second
-    # card went out on elixir already spent (7 of the 9 plays that never landed in live
-    # 20261128-032831). PendingSpend needs the drop on 2 boards in a row, counted
-    # against the regeneration since the play. PlayWatch still says landed / failed.
+    # cost - 1, but the HUD's drop animation flashes the digit to 0 for one frame, so a
+    # second card could go out on elixir already spent. PendingSpend needs the drop on 2
+    # boards in a row, counted against the regeneration since the play. PlayWatch still
+    # says landed / failed.
     if PLAYS is None:
         raise SystemExit("--pending-spend needs PlayWatch (it says when a placement failed); "
                          "drop --no-play-watch")
@@ -1269,7 +1166,7 @@ if ours.pending_spend:
     _PEND_ABIL = ABIL is not None and _ABIL["mode"] == "tap"
 
     def _pending_spends():
-        """(key, issue time, cost, label, failed) of our recent card plays and ability presses."""
+        """(key, issue time, cost, label, failed) of recent card plays and ability presses."""
         out = [(("card", p.i), p.t, p.cost, p.card, p.state == "failed") for p in PLAYS.plays[-12:]]
         if _PEND_ABIL:
             out += [(("ability", pr.i), pr.t, pr.cost, "ability", pr.state == "failed")
@@ -1282,10 +1179,9 @@ if ours.pending_spend:
           flush=True)
 
 if ours.hand == "screen":
-    # The actuator taps the physical slot, so the hand the policy picks from must be
-    # the hand on screen. The FIFO tracker matched the screen on 27/102 frames in the
-    # dry replay while the screen read was 120/120, i.e. most taps played a card the
-    # net did not choose. Keep the tracker only as a fallback for an unreadable slot.
+    # The actuator taps the physical slot, so the policy must pick from the hand on screen.
+    # The engine's FIFO tracker often disagrees with the screen; it only fills an
+    # unreadable slot.
     from contracts import UNKNOWN_CARD_SIM_ID as _UNK  # noqa: E402
 
     class ScreenHand(L.HandTracker):
@@ -1295,8 +1191,8 @@ if ours.hand == "screen":
             prev, self._last_obs = self._last_obs, tuple(observed_hand)
             super().update(observed_hand, new_plays)
             if OPP is not None and OPP.state is not None:
-                # --opp-state: our own plays, from the screen hand (a card that left
-                # a fully read hand was played) -> our Evolution counter
+                # --opp-state: a card that left a fully read hand was played; feeds
+                # our Evolution counter
                 if len(prev) == 4 and len(self._last_obs) == 4 and _UNK not in prev + self._last_obs:
                     for c in set(prev) - set(self._last_obs):
                         OPP.state.own_play(BASE_TO_TRAIN.get(c, c), _OWN_CLOCK["s"])
@@ -1308,14 +1204,11 @@ if ours.hand == "screen":
             fifo = tuple(self.hand) if self.seeded and len(self.hand) == 4 else (_UNK,) * 4
             return tuple(o if o != _UNK else f for o, f in zip(obs, fifo))
 
-    # Before the tracker seeds, mvp_loop already uses the screen read as is.
     L.HandTracker = ScreenHand
 
-# Alternate hand-card art. The stock pool has one template per card, cut from plain
-# art, so a charged Evo Skeletons (purple evo art) or the Hero Musketeer art scores
-# ~0.46 against everything and Evo Skeletons was read as Musketeer. These extra
-# templates (live_ppo/templates/hand_alts, cut from iPhone Mirroring frames) score
-# a card as the best of its templates.
+# Alternate hand-card art. The stock pool has one template per card, cut from plain art,
+# so a charged Evo Skeletons or the Hero Musketeer art matches nothing well. The extra
+# templates in live_ppo/templates/hand_alts score a card as the best of its templates.
 import live.deck_hand as _DH  # noqa: E402
 
 _ALTS = REPO / "live_ppo" / "templates" / "hand_alts"
@@ -1343,11 +1236,10 @@ class AltDeckHandDetector(_DH.DeckHandDetector):
         np.maximum.at(out, self._group, s)
         return out
 
-    # An unaffordable card is drawn in greyscale and washed out: its best template
-    # correlation sits at 0.40-0.47, around MIN_SCORE (0.45), while the runner-up
-    # is far below (0.44 vs 0.06 for a dimmed Cannon). A present slot (badge or
-    # greyscale) whose best is clear of the rest by GREY_MARGIN is that card,
-    # not blank. Tuned on the dev videos (live_ppo/eval/replay_hand.py).
+    # An unaffordable card is drawn greyscale: its best template correlation sits at
+    # 0.40-0.47, around MIN_SCORE (0.45), with the runner-up far below. A present slot
+    # whose best is clear of the rest by GREY_MARGIN is that card, not blank. Tuned on
+    # the dev videos.
     GREY_MIN_SCORE = 0.35
     GREY_MARGIN = 0.20
     LAST_INFO = None          # the last run()'s per-window details (see _hungarian)
@@ -1356,11 +1248,10 @@ class AltDeckHandDetector(_DH.DeckHandDetector):
         from scipy.optimize import linear_sum_assignment  # noqa: PLC0415
 
         reads = [_DH.SlotRead(_DH.Cards.BLANK, 0.0, 0.0, w.badge) for w in windows]
-        # per window, for the hand-cycle filter (state_filter.HandCycle) and offline
-        # evals: [assigned card's name, its score, runner-up, present, colour std,
-        # best-matching card, its score]. A window left out of the assignment (no
-        # badge, not greyscale) is still matched, unassigned: one that reads blank
-        # while it still shows the card it held is not an empty slot.
+        # per window, for state_filter.HandCycle: [assigned card, its score, runner-up,
+        # present, colour std, best-matching card, its score]. A window left out of the
+        # assignment is still matched, so one that reads blank while it still shows its
+        # card is not taken for an empty slot.
         self.last_info = [[None, 0.0, 0.0, bool(w.present), round(float(w.colour), 2), None, 0.0]
                           for w in windows]
         AltDeckHandDetector.LAST_INFO = self.last_info
@@ -1404,9 +1295,7 @@ class AltDeckHandDetector(_DH.DeckHandDetector):
 _DH.DeckHandDetector = AltDeckHandDetector
 
 class CachedYolo:
-    """Replays only (CR_YOLO_CACHE=a .yolo.jsonl made by the same side-car on the same
-    frames): dets by frame index, so offline evals are deterministic and fast. The
-    live loop never sets it."""
+    """Replays only (CR_YOLO_CACHE = a .yolo.jsonl of the same frames): boxes by frame index."""
 
     def __init__(self, path):
         self.by_frame = {}
@@ -1425,14 +1314,12 @@ YOLO = (CachedYolo(os.environ["CR_YOLO_CACHE"]) if _NEED_YOLO and os.environ.get
         else Yolo(min(ours.det_conf, UNIT_TRACKER.lo) if UNIT_TRACKER is not None else ours.det_conf,
                   ours.det_weights) if _NEED_YOLO else None)
 
-# ----------------------------------------------------------------- HUD readers
 sys.path.insert(0, str(REPO / "live_ppo"))
 import state_filter  # noqa: E402
 from live.unit_to_card import hand_card_id_for  # noqa: E402
 
 if ours.elixir_bar:
-    # Before the ledger sees it: mvp_loop's perceive hands the detector's digit
-    # to the ElixirLedger first, then to build_game_state.
+    # patched on the detector so the ledger sees the fixed digit too
     _orig_detector_run = L.Detector.run
 
     def _detector_run(self, image):
@@ -1447,8 +1334,8 @@ if ours.elixir_bar:
     L.Detector.run = _detector_run
 ELIXIR_EST = None
 if ours.elixir_est != "off":
-    # The policy was trained on the fractional bar; the reading is its floor.
-    # One estimator class here and in training/sim2real.py (--sim2real-elixir-est).
+    # The policy was trained on the fractional bar; the reading is its floor. Same
+    # estimator as training/sim2real.py --sim2real-elixir-est.
     import elixir_estimate  # noqa: E402
     ELIXIR_EST = elixir_estimate.ElixirEstimator()
 HAND_CYCLE = (state_filter.HandCycle([getattr(c, "name", c) for c in L.DECK], hz=ours.hud_hz)
@@ -1509,13 +1396,10 @@ def _tail_card_id(name):
 
 if ours.obs_v2 == "on":
     _tail_start("--obs-v2 on")
-# OPP's clock: the HUD countdown reads whole seconds and MatchClock re-anchors on
-# every read, so its elapsed() is a 1 s staircase. OppModel dates plays and runs
-# its sub-second windows (GROUP_S, VOTE_S, ...) on its clock, and was tuned on a
-# continuous one, so OPP gets the staircase de-quantised: anchored at the frame
-# the countdown value CHANGES (true elapsed = the read there), advanced by wall
-# time, kept in [read, read + 1). Same convention as seconds_elapsed (which is
-# unchanged; only OPP sees this).
+# OPP's clock: the HUD countdown reads whole seconds, so MatchClock.elapsed() is a 1 s
+# staircase. OppModel's sub-second windows need a continuous clock, so OPP gets it
+# anchored at the frame the countdown value changes, advanced by wall time, and kept in
+# [read, read + 1). seconds_elapsed itself is not smoothed.
 _OPP_CLK = {"left": None, "el": None, "t": None}
 if ours.save_raw and not ours.record:
     (RUN / "raw").mkdir(exist_ok=True)
@@ -1547,7 +1431,7 @@ def _new_match():
         HUD_CLOCK.reset()
     if ELIXIR_EST is not None:
         ELIXIR_EST.reset()
-    _latch.clear()              # a tower latched in the last match is alive again
+    _latch.clear()
     if POCKET_G is not None:
         POCKET_G.reset()
     _KING.reset()
@@ -1584,7 +1468,6 @@ def _opp_seconds(match_s, wall_s):
         return match_s
     return min(max(_OPP_CLK["el"] + (wall_s - _OPP_CLK["t"]), match_s), match_s + 0.99)
 
-# ----------------------------------------------------------------- state hooks
 CACHE: OrderedDict = OrderedDict()
 _clock = {"start": None, "last_in": None}
 _latch = {}
@@ -1620,7 +1503,7 @@ def bgs(state, frame, small, **kw):
     bgr = np.ascontiguousarray(frame[:, :, ::-1]) if in_game else None
     jpeg = None
     if REC is not None:
-        # before any reader runs, so a frame that makes one raise is on disk too
+        # before any reader runs, so a frame that makes one raise is saved too
         jpeg = REC.frame(fi, kw.get("wall_time_ms", 0.0), in_game, state.screen.name,
                          _match["id"], secs, frame, bgr)
     elif ours.save_raw and in_game and fi % ours.save_raw == 0:
@@ -1630,8 +1513,7 @@ def bgs(state, frame, small, **kw):
     if HUD_CLOCK is not None and in_game:
         el = HUD_CLOCK.update(bgr, kw.get("wall_time_ms", 0.0) / 1000.0)
         if HUD_CLOCK.restart:
-            # the countdown restarted with no menu in between (recorded videos):
-            # a new match, as if the screen had left the game
+            # the countdown restarted with no menu in between (recorded videos): a new match
             _clock["start"] = kw.get("wall_time_ms", 0.0) / 1000.0
             rr = HUD_CLOCK.restart_read
             _new_match()
@@ -1645,22 +1527,20 @@ def bgs(state, frame, small, **kw):
     match_s = kw.get("seconds_elapsed", secs)
     _OWN_CLOCK["s"] = float(match_s)
     if not ours.keep_spent and "my_elixir_spent" in kw:
-        # mvp_loop makes one ElixirLedger per launch, so its total runs on through
-        # every match played in that launch; the policy's feature is per match.
+        # mvp_loop makes one ElixirLedger per launch; the policy's feature is per match.
         if _SPENT["match"] != _match["id"]:
             _SPENT.update(match=_match["id"], base=float(kw["my_elixir_spent"]))
         kw["my_elixir_spent"] = max(0.0, float(kw["my_elixir_spent"]) - _SPENT["base"])
     gs, rep = _orig_bgs(state, frame, small, **kw)
     elixir_est = None
     if ELIXIR_EST is not None and in_game:
-        # Every frame, on the capture clock. The reading stays the integer for
-        # the ledger, PlayWatch and the logs; mvp_loop takes PlayWatch.owed()
-        # off this value afterwards, as it does off the integer.
+        # Every frame, on the capture clock. The ledger, PlayWatch and the logs keep the
+        # integer reading; mvp_loop takes PlayWatch.owed() off this value afterwards.
         te = kw.get("wall_time_ms", 0.0) / 1000.0
         if (PLAYS is not None and any(p.state == "open" or (p.state == "landed" and not p.paid)
                                       for p in PLAYS.plays[-6:])) \
                 or (ABIL is not None and ABIL.owed() > 0):
-            ELIXIR_EST.own_play(te)       # whole-elixir changes of the reading are ours for now
+            ELIXIR_EST.own_play(te)       # whole-elixir drops of the reading are ours for now
         fill = None
         if ours.elixir_est == "bar":
             fill = elixir_estimate.bar_fill(state_filter.to_ref(bgr, rgb=False))[0]
@@ -1670,7 +1550,6 @@ def bgs(state, frame, small, **kw):
             gs = replace(gs, my_elixir=float(elixir_est))
             hud["elixir_est"] = round(float(elixir_est), 3)
     if HAND_CYCLE is not None and in_game:
-        # per-window match details (AltDeckHandDetector) for the soft-blank rules
         names, nxt = HAND_CYCLE.update([c.name for c in state.cards[1:5]], state.cards[0].name,
                                        AltDeckHandDetector.LAST_INFO)
         hud["hand_cycle"] = {"hand": names, "next": nxt}
@@ -1695,7 +1574,7 @@ def bgs(state, frame, small, **kw):
                 "num": None if num is None else num.value, "hp": f.hp, "max": f.max_hp,
                 "f": round(f.frac, 4), "m": f.measured, "dead": f.destroyed,
                 "stock": round(float(getattr(gs, key).hp_fraction), 3)}
-            if f.from_bar:                     # the value is the bar's, the numeral is covered
+            if f.from_bar:                     # the numeral is covered; the value is the bar's
                 hud["towers"][key]["bar"] = True
             # until the max latches, keep the stock reading
             if f.measured or f.destroyed:
@@ -1749,7 +1628,7 @@ def bgs(state, frame, small, **kw):
                     [d for d in ydets_all if yolo_card_id(d["cls"]) is not None],
                     t=kw.get("wall_time_ms", 0.0) / 1000.0)
                 hud["track_ms"] = round((time.perf_counter() - t0) * 1000, 3)
-                if BUSH_POPS is not None:       # --bush-goblins: tracks marked as a Bush's goblins
+                if BUSH_POPS is not None:
                     _bush_marked = BUSH_POPS.update(udets, kw.get("wall_time_ms", 0.0) / 1000.0)
                     if BUSH_POPS.log:
                         hud["bush_pop"] = BUSH_POPS.log
@@ -1783,9 +1662,8 @@ def bgs(state, frame, small, **kw):
         for key in ("own_king", "opp_king"):
             if key == "opp_king" and HUD_TOWERS is not None and HUD_TOWERS.king is not None \
                     and HUD_TOWERS.king.f.measured:
-                # the value is OppKing's numeral (hud_live.OPP_KING_READER), not king_hp.py's
-                # bar: the floor is for that bar's "no fill" misread and would turn a King really
-                # under 2.5 % (or one that stays there over HOLD_S) into full
+                # the value is OppKing's numeral, not the bar: the floor is for the bar's
+                # "no fill" misread and would turn a King really under 2.5 % into full
                 continue
             t = getattr(gs, key)
             f = _KING.update(key, float(t.hp_fraction), bool(t.hp_measured), float(match_s))
@@ -1811,8 +1689,7 @@ def bgs(state, frame, small, **kw):
                 "stock": round(float(gs.own_king.hp_fraction), 3)}
             if kf.measured:
                 gs = replace(gs, own_king=TowerObservation(float(kf.frac), hp_measured=True))
-    # in_game only: a menu / loading frame's "bars" once read 0.23 then
-    # unreadable and latched a full-HP tower destroyed for the whole match
+    # in_game only: menu and loading frames can read as a low bar, then unreadable
     if ours.tower_latch and in_game:
         upd = {}
         for key in ("own_princess_left", "own_princess_right",
@@ -1832,9 +1709,8 @@ def bgs(state, frame, small, **kw):
         if upd:
             gs = replace(gs, **upd)
     if TAIL is not None and in_game:
-        # own plays (a card left the hand; tile from the placement issued for it),
-        # our next card, and the clock the tail is built on: OPP's, so both sides'
-        # plays are dated alike
+        # own plays, our next card, and the tail's clock: OPP's, so both sides' plays
+        # are dated alike
         ts = float(_opp_seconds(match_s, kw.get("wall_time_ms", 0.0) / 1000.0))
         TAIL.see_own(PLAYS.plays if PLAYS is not None else (), _tail_card_id, ts, HAND_CYCLE)
         nxt_name = (hud.get("hand_cycle") or {}).get("next") if HAND_CYCLE is not None else state.cards[0].name
@@ -1855,7 +1731,6 @@ def bgs(state, frame, small, **kw):
         t0 = _W.get("t0")
         cap = None if t0 is None else t0 + kw.get("wall_time_ms", 0.0) / 1000.0
         if REC is not None and REC.boards_f is not None and jpeg is not None:
-            # Snapshot the final tracker output. The recorder thread handles JSON and disk I/O.
             board = {"frame": int(fi), "match": _match["id"],
                      "units": [{"cls": u.unit_name, "side": u.team, "tile": (u.tile_x, u.tile_y)}
                                for u in gs.units],
@@ -1913,7 +1788,7 @@ if ours.loop_frames is not None:
             if (ours.inject_stall_at is not None
                     and time.perf_counter() - self._t0 > ours.inject_stall_at):
                 print(f"INJECTED STALL: frame source blocked at {ours.inject_stall_at:.0f} s", flush=True)
-                threading.Event().wait()            # never returns
+                threading.Event().wait()
             if self._ts is not None:
                 # each recorded frame at its recorded time; a frame is skipped when
                 # perception is late for it, as a live capture would skip it
@@ -1965,7 +1840,6 @@ if ours.loop_frames is not None:
 
     _CM.MirrorSource, _CM.MirrorWindow, _CM.MirrorClient = _LoopSource, _NoWindow, _NoClient
 
-# ----------------------------------------------------------------- stall guard
 import threading  # noqa: E402
 from live.action_gate import GateDecision  # noqa: E402
 import traceback  # noqa: E402
@@ -1976,9 +1850,10 @@ _W = {"w": None}
 
 
 class LoudWorker(L.PerceptionWorker):
-    """The stock worker counts exceptions in `errors` and never prints them, so a
-    capture that raises on every frame looks exactly like a hang. Log each new
-    error type with its traceback, and every 50th repeat."""
+    """Perception worker that prints each new error type with its traceback, and every 50th repeat.
+
+    The stock worker only counts exceptions, so a capture that raises on every frame looks
+    like a hang."""
 
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
@@ -2016,8 +1891,7 @@ L.PerceptionWorker = LoudWorker
 
 
 def _watchdog():
-    """No board for 3 s -> dump every thread's stack once per stall, so a hang
-    names the call it is stuck in (last night's stall left no trace at all)."""
+    """Dump every thread's stack once per stall (no board for 3 s); exit after 10 s under --act."""
     dumped = False
     while True:
         time.sleep(0.5)
@@ -2044,8 +1918,7 @@ threading.Thread(target=_watchdog, name="watchdog", daemon=True).start()
 
 
 class FreshGate(L.ActionGate):
-    """Stock gate plus: a 1 s board-age limit (stock 2 s) and a check that
-    the board the tap is decided on is cached."""
+    """Stock gate with --max-board-age-ms and a check that the decided board is cached."""
 
     def __init__(self, *a, **k):
         k["max_age_ms"] = ours.max_board_age_ms
@@ -2068,7 +1941,6 @@ def board_age_ms():
     return snap.age_ms() if snap is not None else 0.0
 
 
-# ----------------------------------------------------------------- policy
 import encoder_fixes  # noqa: E402
 
 
@@ -2077,18 +1949,16 @@ class EvoEncoder:
         self.enc = enc
         from python_ai.models import perception_encoder as PE  # noqa: PLC0415
         if ours.cloaked_rows == "on":
-            # live_ppo/cloaked_rows.py: rows for cards the stock table skips because the
-            # probe cannot see them cloaked (Royal Ghost). Adds rows only; no other card moves.
+            # rows for cards the stock table skips (Royal Ghost); no other card moves
             import cloaked_rows  # noqa: PLC0415
             added = cloaked_rows.install(enc)
             print(f"cloaked rows: added {sorted(added)} to the card table")
         if ours.body_rows != "off":
-            # live_ppo/body_rows.py: rows for spawned / second bodies, measured from the engine;
-            # synthetic ids >= 1000, so no existing row moves
+            # rows for spawned / second bodies, measured from the engine; synthetic ids >= 1000
             added = body_rows.install(enc)
             print(f"body rows: added {sorted(added)} to the card table")
         if BUSH_POPS is not None:
-            # live_ppo/bush_goblins.py: the Bush Goblin row (body -30 of card 85), measured from the engine
+            # the Bush Goblin row (body -30 of card 85), measured from the engine
             added = bush_goblins.install(enc)
             print(f"bush goblins: added {sorted(added)} to the card table")
         e = PE.SPATIAL_SIZE + 1 + PE.HAND_SIZE + PE.HAND_SIZE * PE.NUM_CARD_IDS
@@ -2098,8 +1968,7 @@ class EvoEncoder:
             (e, C.EXTRA_SCALARS_START, C.CYCLE_START)
         self.cyc = slice(C.CYCLE_START, C.CYCLE_START + C.CYCLE_BLOCK_SIZE)
         self.spatial = int(PE.SPATIAL_SIZE)     # the elixir scalar; the 4 slot costs follow
-        # Level section (engine item 44): appended after the cycle blocks, so a
-        # forward offset; absent on a gen-1 engine.
+        # level section after the cycle blocks; absent on older engines
         n = getattr(C, "NUM_LEVEL_SCALARS", 0)
         self.lvl = slice(C.LEVEL_START, C.LEVEL_START + n) if n else None
         if self.lvl is not None:
@@ -2108,44 +1977,40 @@ class EvoEncoder:
             assert len(levels) == n, f"--levels wants {n} values, got {levels}"
             self.lvl_vals = np.array([E.level_scalar(v) for v in levels], np.float32)
             print(f"level section: levels {levels} -> {self.lvl_vals.tolist()}")
-        # Opponent-state section (engine item 46): appended after the level section.
+        # opponent-state section, after the level section
         self.opp_state = None
         if ours.opp_state:
             assert hasattr(C, "OPP_STATE_SIZE"), \
-                "--opp-state needs an engine with patch 0012 (no OPP_STATE_SIZE in this one)"
+                "--opp-state needs an engine with the opponent-state section (no OPP_STATE_SIZE in this one)"
             self.opp_state = slice(C.OPP_STATE_START, C.OPP_STATE_START + C.OPP_STATE_SIZE)
         elif getattr(C, "OPP_STATE_SIZE", 0):
-            print("WARNING: engine has the opponent-state section (item 46) but --opp-state is "
+            print("WARNING: engine has the opponent-state section but --opp-state is "
                   "off: it stays zero, which a model trained on it never saw")
 
     def encode(self, gs):
         hand = tuple(BASE_TO_TRAIN.get(c, c) if c is not None else c for c in gs.my_hand)
-        # live_ppo/encoder_fixes: a destroyed tower's cells clear in every channel,
-        # as the engine's do (live_ppo/eval/live_vs_sim.py)
+        # encoder_fixes: a destroyed tower's cells clear in every channel, as the engine's do
         if ours.body_rows != "off":
-            gs = body_rows.remap(gs)        # only units of the body classes change id
+            gs = body_rows.remap(gs)
         if BUSH_POPS is not None:
-            gs = bush_goblins.remap(gs)     # only units named bush-goblin change id
+            gs = bush_goblins.remap(gs)
         obs = encoder_fixes.encode(replace(gs, my_hand=hand), self.enc)
         if self.lvl is not None:
             obs[self.lvl] = self.lvl_vals
         if OPP is not None:
-            # the encoder leaves the opponent-cycle block at zero; the engine's own
-            # play recorder (mirror env fed by --opp-plays) fills it
+            # the encoder leaves the opponent-cycle block at zero; OPP fills it
             obs[self.cyc] = OPP.block(float(gs.seconds_elapsed))
         if self.opp_state is not None and OPP is not None and OPP.state is not None:
             if ABIL is not None and _ABIL["dec"] is not None:
-                # our ability's "deployed" and "ready" from the button reader
-                # (one reading per decision: PPOPolicy.decide)
+                # our ability's "deployed" and "ready", one reading per decision
                 OPP.state.own_button = {_ABIL["card"]: (_ABIL["dec"]["present"], _ABIL["dec"]["ready"])}
             obs[self.opp_state] = OPP.state.section(hand, float(gs.my_elixir),
                                                     float(gs.seconds_elapsed))
         if _INFLIGHT["slots"]:
-            # --pending-mask: a card already on its way, as the simulator's actuation
-            # delay shows it (training/reward.py inflight_obs)
+            # --pending-mask: a card already on its way, as the simulator's actuation delay shows it
             _INFLIGHT["applied"] = policy_v3.inflight_obs(obs, self.spatial, _INFLIGHT["slots"])
         if TAIL is not None:
-            # the observation v2 tail, on the clock of the frame `gs` was read from
+            # the tail, on the clock of the frame `gs` was read from
             ts = (HUDLOG.get(gs.frame_index) or {}).get("tail_s", _TAIL_CLK["s"])
             obs = np.concatenate([np.asarray(obs, np.float32), TAIL.build(float(ts))])
         return obs
@@ -2156,8 +2021,7 @@ _n = {"i": 0}
 
 
 def _net_v2_module():
-    """training.net_v2, imported without leaking training.common's CLASH_DECK
-    default into this process (the CRBAB hand reader needs the base deck)."""
+    """Import training.net_v2 without leaking training.common's CLASH_DECK default (the hand reader needs the base deck)."""
     had = "CLASH_DECK" in os.environ
     if str(REPO) not in sys.path:
         sys.path.append(str(REPO))
@@ -2177,17 +2041,11 @@ def _checkpoint_arch(blob):
 
 
 def _load_v3(path, blob):
-    """A v3 checkpoint -> (NetV3 drawing its own WHEN coin, loader info), or
-    SystemExit saying why not: training/obs_compat.load_policy_v3 checks the
-    engine, the observation length, the card ids, net_v3.py's code hash and the
-    weights; policy_v3.check the engine, the tail flags and the deck.
+    """Load a v3 checkpoint as (NetV3 drawing its own WHEN coin, loader info), or SystemExit.
 
-    A v3 checkpoint has no `deck` key. What stands in for it is the deck the
-    training code fixes, training/common.HOG26_DECK, which must be TRAIN_DECK.
-
-    The loader routes the ability heads by the process's default deck, which in
-    this process is the BASE 2.6 deck (CLASH_DECK is unset for the hand reader)
-    and has no Hero: the slots are set again from TRAIN_DECK."""
+    A v3 checkpoint has no `deck` key; its deck is training/common.HOG26_DECK, which must
+    equal TRAIN_DECK. The loader routes the ability heads by the process's default deck,
+    the base 2.6 deck here, so the slots are set again from TRAIN_DECK."""
     had = "CLASH_DECK" in os.environ
     if str(REPO) not in sys.path:
         sys.path.append(str(REPO))
@@ -2211,14 +2069,14 @@ def _load_v3(path, blob):
     return net, info
 
 
-# --pocket-mask (default off): runs/pocket_1126/fix/pocket_mask.py opens the pocket in
-# MicroRoyaleNet.placement_mask; the lanes it may open are the confirmed, not refused ones.
+# --pocket-mask: pocket_mask.py opens the pocket in MicroRoyaleNet.placement_mask, for the
+# lanes whose tower death is confirmed and not refused by the game.
 POCKET_G = None
 _PKT = {"state": 0}       # lanes open on the decision being made (bit 1 LEFT, 2 RIGHT)
 _PK = None
 if ours.pocket_mask:
     import pocket_live  # noqa: E402
-    sys.path.insert(0, str(REPO / "runs" / "pocket_1126" / "fix"))
+    sys.path.insert(0, str(REPO / "training" / "fix"))
     import pocket_mask as _PK  # noqa: E402
     if HUD_TOWERS is None:
         print("WARNING: --pocket-mask without --hud-towers: no tower death can be confirmed, "
@@ -2227,18 +2085,17 @@ if ours.pocket_mask:
     _PK_ORIG_STATE = _PK._enemy_state
 
     def _pk_state(self, obs):
-        # obs says dead AND the guard confirmed it AND no refusal closed the lane
+        # obs says dead, the guard confirmed it, and no refusal closed the lane
         return _PK_ORIG_STATE(self, obs) & int(POCKET_G.open_bits())
 
     _PK._enemy_state = _pk_state
-    _PK.install(table="verified")     # the table the pocket-trained models learned under (DATA_SPEC 4)
-    # Refuse an engine with no pocket legality (e.g. build/gen2_c, live_session.sh's default): the table would be empty
-    # and --pocket-mask would silently open nothing. The pocket-trained nets were trained on build/gen2_j.
+    _PK.install(table="verified")     # the table the pocket-trained models learned under
+    # An engine with no pocket legality gives an empty table, and --pocket-mask would open nothing.
     _pk_t = _PK.build_pocket_add(int(E.ClashRoyaleEnv.NUM_CARD_IDS), 32, int(E.ClashRoyaleEnv.BOARD_WIDTH))
     _pk_w = int(E.ClashRoyaleEnv.BOARD_WIDTH)
-    if int(_pk_t[..., 16 * _pk_w:23 * _pk_w].sum()) == 0:     # pocket rows 16-22 only (gen2_c has 204 deploy cells at rows 25-29)
+    if int(_pk_t[..., 16 * _pk_w:23 * _pk_w].sum()) == 0:     # pocket rows 16-22 only
         raise SystemExit(f"--pocket-mask: the engine {os.environ.get('CR_ENGINE', 'engine/')} opens no pocket cell "
-                         f"(no pocket legality); run with the training engine set: CR_LIVE_ENGINE=build/gen2_j/engine "
+                         f"(no pocket legality); run with the engine the checkpoint was trained on: CR_LIVE_ENGINE=<its engine> "
                          f"CR_P0088=tornado,jump,log,turret,king,speed,bankrows,stomp,jumpcol,pocketcells,kingpath")
     print(f"pocket mask: ON, table {_PK.TABLE} (confirm {ours.pocket_confirm_s:g} s, closes a lane after a refused pocket tile)",
           flush=True)
@@ -2260,16 +2117,15 @@ class _PocketLegal(dict):
         return base | (table[st, cid] & ~closed[cid]).unsqueeze(0).to(base.device)
 
 
-#: --forced-lane (live_ppo/forced_lane.py): the region of the forced decision being drawn, set by
-#: PPOPolicy.decide around super().decide() and cleared in its finally; None = no restriction.
+#: --forced-lane: the region of the forced decision being drawn, set by PPOPolicy.decide around
+#: super().decide(); None = no restriction.
 _FL = {"region": None, "info": None}
 FORCED_LANE = None        # forced_lane.Layout when --forced-lane is on
 
 
 class _ForcedLaneLegal(dict):
-    """Outermost wrapper of the live loop's third mask (mvp_loop._legal_by_card, after the pocket
-    wrapper), installed only with --forced-lane. While _FL["region"] is set (a --leak-floor forced
-    decision), a card's legal cells are ANDed with it; if that leaves none, the card keeps its own."""
+    """Outermost wrapper of mvp_loop._legal_by_card for --forced-lane: while _FL["region"] is set,
+    a card's legal cells are ANDed with it; if that leaves none, the card keeps its own."""
 
     def __init__(self, inner):
         super().__init__(inner)
@@ -2295,7 +2151,7 @@ def _pocket_lanes(card_id, tile):
     return [b for b in (1, 2) if bool(table[b, card_id, cell])]
 
 
-#: what a v3 run did, for the end-of-run line (v3_summary)
+#: counters for v3_summary
 _V3 = {"decisions": 0, "plays": 0, "pending": 0, "forced": 0, "ability_want": 0,
        "ability_p_max": 0.0, "obs_len": None}
 
@@ -2309,8 +2165,7 @@ class PPOPolicy(L.NeuralPolicy):
         v3 = self.kind == policy_v3.V3
         info = None
         if v3:
-            # Its defaults (tail names, sampling) were resolved from the loop's
-            # --checkpoint when the driver started, so it must be the one named there.
+            # its defaults were resolved from the loop's --checkpoint at start
             if _ckpt()[1] != policy_v3.V3:
                 raise SystemExit(f"{checkpoint} is a v3 checkpoint: name it with --checkpoint on "
                                  f"the driver's command line (its defaults are set at start)")
@@ -2331,19 +2186,16 @@ class PPOPolicy(L.NeuralPolicy):
             if ours.obs_v2 == "auto" and (blob.get("obs_v2") or (blob.get("cfg") or {}).get("obs_v2")):
                 _tail_start("the checkpoint was trained with it")
         if is_v2:
-            # NeuralPolicy builds `python_ai.models.net.MicroRoyaleNet(...)` and
-            # strict-loads. NetV2 is a subclass (every method the loop calls
-            # exists), but it cannot be constructed while that name is swapped:
-            # MicroRoyaleNet.__init__ calls super(MicroRoyaleNet, self). So the
-            # NetV2 is built first and the swapped name just hands it back.
+            # NeuralPolicy builds `python_ai.models.net.MicroRoyaleNet(...)`. NetV2 is a
+            # subclass but cannot be constructed while that name is swapped (its __init__
+            # calls super(MicroRoyaleNet, self)), so it is built first and handed back.
             N2 = _net_v2_module()
             built = N2.NetV2(num_ability_slots=1, **cfg)
             probe = N2.NetV2(num_ability_slots=1, **cfg)
         elif not v3:
             probe = netmod.MicroRoyaleNet(num_ability_slots=1)
         if is_v2 or v3:
-            # v3 the same way: the loaded NetV3 (also a MicroRoyaleNet subclass) is
-            # handed to the base class, which loads the same weights into it again.
+            # the loaded NetV3 the same way; the base class loads the same weights again
 
             class _Prebuilt:
                 def __new__(cls, *a, **k):
@@ -2382,8 +2234,7 @@ class PPOPolicy(L.NeuralPolicy):
                   f"|x - {FORCED_LANE.center_x:g}| <= {forced_lane.KING_HALF_SPAN:g})"
                   + ("" if fl_ok else " -- NO EFFECT: it acts only on a v3 --leak-floor forced decision"))
         if ours.afford_project:
-            # Innermost wrapper (the empty-slot, pocket and leak-floor masks stay around it):
-            # cost <= E_view becomes cost <= P (AFFORD_RULE.txt s1); the no-op column is the base's.
+            # innermost mask wrapper: cost <= E_view becomes cost <= P; the no-op column is the base's
             aff_base, aff_net = self.net.affordability_mask, self.net
             from python_ai.models import perception_encoder as _PE  # noqa: PLC0415
             aff_e0 = _PE.SPATIAL_SIZE + 1 + _PE.HAND_SIZE + _PE.HAND_SIZE * _PE.NUM_CARD_IDS   # = C.EXTRA
@@ -2409,8 +2260,7 @@ class PPOPolicy(L.NeuralPolicy):
             base_mask = self.net.affordability_mask
 
             def _present_mask(obs):
-                # live only, like the tappable-cell mask: in the engine a played
-                # card's replacement is in the hand at once
+                # live only: in the engine a played card's replacement is in the hand at once
                 m = base_mask(obs)
                 for s in _EMPTY["slots"]:
                     m[:, s] = False
@@ -2432,7 +2282,7 @@ class PPOPolicy(L.NeuralPolicy):
             self._v3_floor = floor if 0 < floor <= 10 else 0.0
             self._knobs = dict(_SAMPLING["set_sampling"])
             self.net.set_sampling(**self._knobs)
-            self._ab_rng = __import__("random").Random(0)   # "would it press" draws, own stream
+            self._ab_rng = random.Random(0)   # "would it press" draws, own stream
             self._ab_want = False
             print(f"v3 policy: {_SAMPLING['note']}; tactical officer "
                   f"{'ON (--tactical-officer)' if tactical else 'OFF'}; leak floor "
@@ -2459,9 +2309,10 @@ class PPOPolicy(L.NeuralPolicy):
                   "rate the policy can ask for a card that is already on its way")
 
     def _v3_peek(self, gs, obs, feats, mask):
-        """What the coming v3 decision is drawn from, for the log, from the raw
-        heads (no random draw, so the acting forward's coin is the only one), and
-        the --leak-floor force. Returns (five-way probs, the log's v3 block)."""
+        """Read the raw v3 heads for the log and apply the --leak-floor force.
+
+        Makes no random draw of the card, so the acting forward's coin is the only one.
+        Returns (five-way probs, the log's v3 block, forced)."""
         torch = self.torch
         o = self.net.heads(feats, mask)
         legal = bool(o["has_legal"][0])
@@ -2474,16 +2325,14 @@ class PPOPolicy(L.NeuralPolicy):
         pr = policy_v3.card_probs(float(o["when"][0]), o["what"][0].tolist(), legal, knobs)
         ability = None
         for slot in self.net.ability_slots:
-            # The simulator samples this head where the ability is ready
-            # (pool_env.OppPolicy.act: softmax(logits)[1] * ready, then a coin) and
-            # activates it. Live "ready" is the button reader's (_ability_now); the
-            # press itself is issued after the card decision (_ability_decide).
+            # The simulator samples this head where the ability is ready and activates it.
+            # Live "ready" is the button reader's; the press is issued after the card decision.
             p = policy_v3.ability_prob(o["ability"][slot - 1][0].tolist())
             draw = self._ab_rng.random() < p
             dec = _ABIL["dec"] if ABIL is not None and slot == _ABIL["slot"] else None
             _V3["ability_p_max"] = max(_V3["ability_p_max"], p)
             if dec is None:
-                # --ability off (or no reader for this deck): the draw is logged only
+                # no button reader: the draw is logged only
                 ability = {"slot": int(slot), "p": round(p, 4), "want": bool(draw), "sent": False}
                 _V3["ability_want"] += draw
                 if draw and not self._ab_want:
@@ -2511,8 +2360,8 @@ class PPOPolicy(L.NeuralPolicy):
         torch = self.torch
         age = board_age_ms()
         if age > ours.max_board_age_ms:
-            # A frozen board fed to the LSTM again and again is not what it trained
-            # on, and the tap would be refused anyway: hold and do not step.
+            # a frozen board repeated is not what the LSTM trained on, and the tap would be
+            # refused anyway: hold without stepping
             d = L.Decision(None, L.DEFAULT_TILE, f"hold: board {age:.0f} ms old")
             log_decision(gs, d, [0.0] * 5, None, age)
             return d
@@ -2521,14 +2370,12 @@ class PPOPolicy(L.NeuralPolicy):
         _AFF["last"] = None
         _EMPTY["slots"] = [s for s, e in enumerate((HUDLOG.get(gs.frame_index) or {}).get("empty_slots") or ())
                            if e]
-        # One reading of the plays in flight for this decision: the encoder runs
-        # twice (here and in the base class) and the perception thread moves them.
+        # one reading of the plays in flight per decision: the encoder runs twice
         _INFLIGHT["applied"] = []
         _INFLIGHT["slots"] = (policy_v3.blocked_slots(PLAYS.in_flight(), [_cname(c) for c in gs.my_hand])
                               if self.set["pending_mask"] else {})
         hx, cx = self._hx.clone(), self._cx.clone()
         if ABIL is not None:
-            # one reading of the ability button for this decision, like the plays in flight
             _ABIL["dec"] = _ability_now(gs)
         obs = torch.as_tensor(self.encoder.encode(gs)).unsqueeze(0)
         if POCKET_G is not None:
@@ -2548,8 +2395,8 @@ class PPOPolicy(L.NeuralPolicy):
         if forced and FORCED_LANE is not None:
             lane, thr, dist = forced_lane.choose(obs[0].detach().cpu().numpy(), FORCED_LANE)
             if lane == "K" and not forced_lane.RESTRICT_NO_THREAT:
-                # 2026-11-27 coordinator: with no threat the policy keeps its own placement (a forced Log or
-                # Hog behind the King would be wasted); only a threatened lane restricts the tile.
+                # with no threat the policy keeps its own placement (a forced Log or Hog behind
+                # the King would be wasted)
                 _FL["info"] = {"lane": lane, "threat": None, "threat_dist": dist, "region_cells": None,
                                "fallback": None, "cells_left": None, "unrestricted": True}
             else:
@@ -2592,7 +2439,7 @@ class PPOPolicy(L.NeuralPolicy):
 
 
 def v3_summary():
-    """One paragraph on a v3 run, or None when no v3 decision was made."""
+    """End-of-run paragraph on a v3 run, or None when no v3 decision was made."""
     n = _V3["decisions"]
     if not n:
         return None
@@ -2605,7 +2452,6 @@ def v3_summary():
 
 
 def ability_summary():
-    """The ability paragraph of a v3 run with the button reader on."""
     st = _ABIL["states"]
     ms = np.array(_ABIL["ms"]) if _ABIL["ms"] else np.zeros(1)
     held = "; ".join(f"{k}: {v}" for k, v in _ABIL["held"].items())
@@ -2623,11 +2469,9 @@ L.NeuralPolicy = PPOPolicy
 
 
 def _decision_hz():
-    """--decision-hz, else --decision-ticks, else the checkpoint's own
-    `decision_ticks` (engine ticks per decision; gen 2 trains at 5) or
-    `decision_hz`, else 1 Hz (every PPO run before gen 2 trains at
-    SKIP_TICKS=10): decision_rate.decision_hz. Set before the loop starts: it
-    reads the module global L.DECISION_HZ at runtime."""
+    """--decision-hz, else --decision-ticks, else the checkpoint's metadata, else 1 Hz.
+
+    Must be set before the loop starts: it reads the module global L.DECISION_HZ."""
     import decision_rate  # noqa: PLC0415
     blob = None
     if not ours.decision_hz and not ours.decision_ticks and "--checkpoint" in loop_args:
@@ -2640,17 +2484,16 @@ def _decision_hz():
 
 L.DECISION_HZ = _decision_hz()
 
-# How the flags sample (policy_v3.sampling). Older checkpoints, as before: --greedy
-# is the argmax, else --temp != 1 tempers the card and cell logits, both through
-# torch's Categorical. A v3 checkpoint takes its temperatures inside the net
-# (PPOPolicy sets them), so the Categorical is never tempered for it, and
-# --greedy leaves its WHEN coin alone.
+# Sampling (policy_v3.sampling). v1 / v2: --greedy is the argmax, else --temp != 1 tempers
+# the card and cell logits, both through torch's Categorical. A v3 checkpoint takes its
+# temperatures inside the net, so the Categorical is never tempered for it and --greedy
+# leaves its WHEN coin alone.
 try:
     _SAMPLING = policy_v3.sampling(_ckpt()[1] or policy_v3.V1, temp=ours.temp, greedy=ours.greedy,
                                    when_temp=ours.when_temp, when_bias=ours.when_bias)
 except policy_v3.V3Error as ex:
     raise SystemExit(str(ex)) from ex
-SET()       # the checkpoint's settings, resolved (and refused) before the loop starts
+SET()       # resolve (or refuse) the checkpoint's settings before the loop starts
 
 if _SAMPLING["patch"] == "argmax":
     import torch as _torch
@@ -2672,7 +2515,6 @@ elif _SAMPLING["patch"] == "tempered":
     _torch.distributions.Categorical = _Tempered
 
 
-# ----------------------------------------------------------------- logging/overlay
 TOWER_KEYS = ("own_king", "own_princess_left", "own_princess_right",
               "opp_king", "opp_princess_left", "opp_princess_right")
 
@@ -2751,15 +2593,13 @@ def log_decision(gs, d, probs, obs, age=0.0, v3=None):
                                       p=a["p"], match_s=round(secs, 1)))
         rec["afford"] = a
     if v3 is not None:
-        # a v3 decision: p(play now), the cards by p(card | play), the cell, the ability
         v3["chosen"] = None if d.slot is None else {"slot": int(d.slot), "card": card,
                                                     "tile": list(d.tile)}
         rec["v3"] = v3
         _c = E.ClashRoyaleEnv
         if ABIL is not None and obs is not None and ours.opp_state and hasattr(_c, "OWN_ABILITY_OFFSET"):
-            # the ability fields the net was shown on this decision: ours per slot
-            # (has one, deployed, ready, cooldown), the opponent's per card
-            # (seen, cooldown, cost/10, recency)
+            # the ability fields the net saw: ours per slot (has one, deployed, ready,
+            # cooldown), the opponent's per card (seen, cooldown, cost/10, recency)
             _a = _c.OPP_STATE_START + _c.OWN_ABILITY_OFFSET
             _b = _c.OPP_STATE_START + _c.OPP_ABILITY_OFFSET
             rec["obs_ability"] = {
@@ -2767,8 +2607,8 @@ def log_decision(gs, d, probs, obs, age=0.0, v3=None):
                 "opp": [round(float(x), 3)
                         for x in obs[_b:_b + _c.NUM_OPP_ABILITY_CARDS * _c.ABILITY_FEATURES]]}
     if ours.dump_obs and obs is not None:
-        # obs.f32 keeps the engine observation's width (its readers reshape by
-        # it); the observation v2 tail goes to obs_tail.f32, row for row
+        # obs.f32 keeps the engine observation's width (readers reshape by it); the tail
+        # goes to obs_tail.f32, row for row
         row = np.asarray(obs, dtype=np.float32)
         if TAIL is not None:
             import obs_tail  # noqa: PLC0415
@@ -2799,7 +2639,7 @@ def log_decision(gs, d, probs, obs, age=0.0, v3=None):
               f"(P(card)={probs[d.slot]:.2f}, P(no-op)={pn:.2f}, elixir {gs.my_elixir:.1f}, age {age:.0f}ms; {d.why})")
     if frame is not None and (_n["i"] % ours.overlay_every == 0
                               or (v3 is not None and "press" in (v3.get("ability") or {}))):
-        draw_overlay(rec, frame, state, ydets, d)      # a pressing decision is always drawn
+        draw_overlay(rec, frame, state, ydets, d)
 
 
 def draw_overlay(rec, frame, state, ydets, d):
@@ -2830,9 +2670,8 @@ def draw_overlay(rec, frame, state, ydets, d):
         cv2.drawMarker(img, (int(tap.x * fx), int(tap.y * fy)), (255, 0, 255), cv2.MARKER_TILTED_CROSS, 18, 2)
     ab = (rec.get("v3") or {}).get("ability") if ABIL is not None else None
     if ab is not None and "button" in ab:
-        # Where the ability tap lands, through the same display -> frame mapping as
-        # the card marker above: a yellow cross whenever the button is on screen
-        # (it must sit on the button), a thick red ring on the decision that presses.
+        # where the ability tap lands: a yellow cross while the button is on screen, a red
+        # ring on the decision that presses
         ax, ay = AB.tap_display()
         at = (int(ax * fx), int(ay * fy))
         press = "press" in ab
@@ -2903,7 +2742,7 @@ if __name__ == "__main__":
             rows = PLAYS.rows() if PLAYS is not None else []
             used = set()
             for a in _AFF["plays"]:
-                # the PlayWatch issue for this decision: same slot, issued within 1 s after it
+                # the PlayWatch play for this decision: same slot, issued within 1 s after it
                 hit = next((p for p in (PLAYS.plays if PLAYS is not None else ())
                             if p.i not in used and p.slot == a["slot"] and 0 <= p.t - a["t"] < 1.0), None)
                 if hit is not None:

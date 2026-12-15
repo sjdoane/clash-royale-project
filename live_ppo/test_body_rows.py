@@ -1,20 +1,13 @@
-"""body_rows.py (encoder coverage audit 2026-11-27). Run from the repo root:
+"""Tests for live_ppo/body_rows.py: encoder rows for spawned bodies (Golemite, Lava Pup, ...).
 
-    nice .venv/bin/python -m pytest -q runs/live_1127/encoder_fixes/test_body_rows.py
+CR_ENGINE=<engine root> selects the engine build. Rows are measured in-process, so they
+follow the loaded engine.
 
-CR_ENGINE=<engine root> tests another build (default build/gen2_k/engine). The rows
-are measured in-process, so they follow whatever engine is loaded.
-
-What is pinned:
-  * the procedure reproduces the stock row of single-body troops exactly;
-  * the stock table has no row for any body here (the defect), and the parent row
-    differs from the body's in the fields the audit found (sim_lifetime.txt);
-  * install() adds only synthetic ids and leaves every stock row identical;
-  * every body row matches what the ENGINE shows for that body, over its life, in a
-    fresh simulation (the sim_lifetime approach), so the live encoding of a perfect
-    detection equals the training observation in every opponent plane at its cell;
-  * remap() touches only the body classes, and only through the expected id;
-  * the proxies keep the tracker kind of the body (troop / fly, never building).
+Checked: the measuring procedure reproduces stock single-body rows; the stock table has no
+row for these bodies and the parent row differs; install() adds only synthetic ids; each
+body row matches what the engine shows for that body over its life, so the live encoding
+of a perfect detection equals the training observation at its cell; remap() changes only
+body classes; proxies keep the body's troop or flying kind.
 """
 import copy
 import os
@@ -24,8 +17,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-REPO = str(__import__("pathlib").Path(__file__).resolve().parents[1])
-ENG = os.environ.get("CR_ENGINE") or REPO + "/build/gen2_k/engine"
+REPO = str(Path(__file__).resolve().parents[1])
+ENG = os.environ.get("CR_ENGINE") or REPO + "/engine"
 HERE = str(Path(__file__).resolve().parent)
 sys.path[:0] = [ENG + "/perception", ENG, ENG + "/python_ai", REPO + "/live_ppo", HERE]
 from python_ai.models import perception_encoder as PE  # noqa: E402
@@ -66,7 +59,7 @@ def test_stock_table_lacks_the_bodies_and_parents_differ():
     stock = PE.card_table()
     rows = B.rows(PE)
     rid = B.ROW_ID
-    # the parent row the driver wrote before: wrong in the fields the audit measured
+    # the parent's stock row differs from the body's own in these fields
     assert rows[rid["golemite"]].max_hp < 0.3 * stock[19].max_hp
     assert rows[rid["lava-pup"]].antiair == 1.0 and stock[91].antiair == 0.0
     assert rows[rid["lava-pup"]].type_offset == 0 and stock[91].type_offset == 2
@@ -92,8 +85,8 @@ def test_install_adds_synthetic_rows_only(tables):
 
 
 def _engine_life(parent, body_id, recipe, ticks=600):
-    """(engine opp planes, live opp planes) at the body's cell on every tick it is
-    alone in its cell, for a fresh simulation of the same recipe at another cell."""
+    """Return (engine opp planes, live opp planes) at the body's cell on every tick it is alone
+    there, in a fresh simulation of the recipe."""
     P, W = PE.PLANE, PE.BOARD_WIDTH
     chans = [4, 5, 6, 7, PE.CH_COUNT + 1, PE.CH_FLYING + 1, PE.CH_ANTIAIR + 1,
              PE.CH_DPS + 1, PE.CH_RANGE + 1, PE.CH_SPEED + 1]
@@ -140,9 +133,8 @@ def test_row_matches_engine_over_the_body_life(tables, cls):
     assert len(life) >= 3, f"{cls}: too few clean ticks ({len(life)})"
     eng = np.stack([e for e, _ in life])
     live = np.stack([v for _, v in life])
-    # HP (4-7), count, fly, aa, DPS, range, speed: equal on every clean tick (the live
-    # HP here is the true fraction, as a perfect bar reader would give it). Measured on
-    # build/gen2_k: 59-390 clean ticks per body, largest difference 0.
+    # HP (4-7), count, fly, aa, DPS, range, speed: equal on every clean tick (the live HP
+    # is the true fraction, as a perfect bar reader would give)
     np.testing.assert_allclose(live, eng, atol=2e-3, err_msg=cls)
 
 

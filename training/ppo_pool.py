@@ -1,6 +1,6 @@
-"""Gen-2 PPO: fine-tune a NetV3 clone against the opponent pool, anchored to the clone.
+"""PPO fine-tuning of a NetV3 clone against the opponent pool, anchored to the clone.
 
-    CR_ENGINE=build/gen2/engine .venv/bin/python -m training.ppo_pool \
+    scripts/sim_env.sh .venv/bin/python -m training.ppo_pool \
         --run g2_ppo --init runs/bc3/g2_big_L0_H10/last.pth \
         --clone-ckpt runs/bc3/g2_big_L0_H10/last.pth runs/bc3/g2_big_L5_H10/last.pth \
         --num-envs 12 --device mps --act-device cpu
@@ -8,52 +8,33 @@
 Re-running the same command resumes from runs/<run>/state.pth (`--fresh` starts
 over). Stop with SIGTERM: the update in flight finishes, then everything is saved.
 
-What it is
-  net        training/net_v3.NetV3 built from the init checkpoint's own `cfg`
-             (TrainNetV3 below: same parameters and state-dict keys).
-  envs       training/pool_env.PoolEnv workers at `decision_ticks` engine ticks
-             per decision (CLI, else the checkpoint's, else 5), with actuation
-             delay (3,6,1), board noise and tail noise on by default.
-  loop       the engine's BaseTrainer (rollout, buffer) and its PPO update, the
-             latter through ppo_bc.AnchoredUpdater (one injected loss hook).
-             --device is where the update runs; the rollout's forward passes
-             (a handful of rows per step) run on --act-device, by default the
-             CPU, on a copy of the net refreshed before every rollout.
-  reward     training/reward.py unchanged (ghost.DEFAULT_SPEC); only its `gamma`
-             follows the per-decision discount, as potential shaping requires.
-  anchors    frozen reference = the init checkpoint.
-             * critic warm-up: the first --critic-warmup updates train only
-               `value_head`; the policy stays the clone, so those rollouts are
-               also the clone's own play-rate baseline for the guard;
-             * KL between the policy and the clone on rollout states, per head
-               (WHEN, WHAT given play, WHERE given the taken card, abilities):
-               (1 - m) KL(pi || clone) + m KL(clone || pi), m = --kl-mix;
-               coefficient --kl-start -> --kl-end (log) over --anchor-decay
-               episodes, then held at --kl-end;
-             * the cloning loss (bc_train.forward_losses) on human training rows,
-               one batch per PPO minibatch, --bc-start -> --bc-end likewise.
-  pool       training/pool_gen2_default.json merged with --pool-override. The
-             `clone` entry holds exactly the --clone-ckpt paths (none: its weight
-             moves to --clone-fallback and every log line says so). The `self`
-             entry is runs/<run>/latest.pth (rewritten every update; workers
-             reload it by mtime) plus older ones: the JSON's own entries and
-             runs/<run>/snapshots/epNNNNNNN.pth, one every --snapshot-every
-             episodes.
-  guard      on every rollout the clone is evaluated on the SAME states: play
-             ratio = E[p_play] / E_clone[p_play], and per card share ratio =
-             (card's share of expected plays) / (the clone's). A breach is a
-             play ratio outside [--guard-play-lo, --guard-play-hi], a card
-             share ratio below --guard-share-lo, or sampled plays per minute
-             outside --guard-ppm of the warm-up baseline. --guard-patience
-             consecutive breaches trip it; it is always logged and stops the
-             run only with --guard-stop.
-  files      runs/<run>/progress.jsonl (one line per update), latest.pth (v3
-             policy checkpoint: obs_compat.load_policy / eval_ghost / live),
-             state.pth (resume), snapshots/, tb/.
+  net      NetV3 built from the init checkpoint's `cfg` (TrainNetV3, same state-dict keys).
+  envs     PoolEnv workers at `decision_ticks` per decision (CLI, else the checkpoint's,
+           else 5), with actuation delay, board noise and tail noise on by default.
+  loop     the engine's BaseTrainer and PPO update through ppo_bc.AnchoredUpdater. The
+           update runs on --device; rollout forward passes run on --act-device (CPU by
+           default) on a copy of the net refreshed before every rollout.
+  anchors  the frozen reference is the init checkpoint (or --anchor-ckpt).
+           * critic warm-up: the first --critic-warmup updates train only `value_head`;
+             those rollouts are also the clone's play-rate baseline for the guard.
+           * per-head KL to the clone (when, what given play, where of the taken card,
+             abilities): (1 - m) KL(pi || clone) + m KL(clone || pi), m = --kl-mix, with
+             the coefficient decaying log-linearly --kl-start to --kl-end over
+             --anchor-decay episodes.
+           * the cloning loss on human training rows, --bc-start to --bc-end likewise.
+  pool     --pool merged with --pool-override. `clone` holds exactly the --clone-ckpt
+           paths (without any, its weight moves to --clone-fallback). `self` is
+           runs/<run>/latest.pth plus older snapshots taken every --snapshot-every episodes.
+  guard    the clone is evaluated on the same rollout states. A breach is a play ratio
+           E[p_play] / E_clone[p_play] outside [--guard-play-lo, --guard-play-hi], a card
+           share ratio below --guard-share-lo, or sampled plays per minute outside
+           --guard-ppm of the warm-up baseline. --guard-patience consecutive breaches trip
+           it; it stops the run only with --guard-stop.
+  files    runs/<run>/progress.jsonl, latest.pth (policy checkpoint), state.pth (resume),
+           snapshots/, tb/.
 
-Per-decision constants inherited from gen 1 (10 ticks per decision), see
-`convert_constants`: gamma and the GAE lambda are given per game second and
-raised to dt/10; the rollout and segment lengths are given in game seconds.
+gamma and GAE lambda are given per game second and raised to dt/10; rollout and
+segment lengths are given in game seconds (see `convert_constants`).
 """
 import argparse
 import json
@@ -65,7 +46,7 @@ import signal
 import sys
 import time
 
-#: gen 1's decision interval: what every inherited per-decision constant assumed.
+#: The decision interval the per-second constants are defined against.
 REF_TICKS = 10
 TICKS_PER_SECOND = 10
 
@@ -100,18 +81,15 @@ def _parse(argv=None):
                         "The privileged critic still sees the true health")
     p.add_argument("--no-tail-noise", action="store_true")
     p.add_argument("--tail-preset", default="",
-                   help="tail-noise preset of training/obs_noise.py (reader2 = the live reader since "
-                        "2026-11-22: landing estimates for thrown spells in the opponent-spell block, "
-                        "fewer missed follow-up plays). Default: the reader of 2026-11-20, which shows "
-                        "no opponent spell in flight.")
-    # 2026-11-27 (gen2_l switch, runs/sim_0091/SWITCH_PLAN.md): default off; unset = the tail noise as before.
+                   help="tail-noise preset of training/obs_noise.py (reader2: landing estimates for thrown "
+                        "spells in the opponent-spell block, fewer missed follow-up plays). Default: the "
+                        "reader without spell flight estimates, which shows no opponent spell in flight.")
     p.add_argument("--tail-evo-no-tile", default="", metavar="IDS",
-                   help="comma list of Evolution card ids whose EVOLVED cast never gets a landing estimate in "
-                        "the tail (obs_noise TailNoiseConfig.evo_no_tile; 132 = Evo Goblin Barrel, live 0 of 9). "
-                        "Needs --tail-preset reader2 and an engine with get_evolution_state (build/gen2_l). With "
-                        "132 the preset's flight['Goblin Barrel']['fail'] goes 0.07 -> 0.02: 0.07 was the evolved "
-                        "throws as a rate; live plain throws without an estimate are 0 of 71 (0.02 = the file's "
-                        "ASSUMED floor).")
+                   help="comma list of Evolution card ids whose evolved cast never gets a landing estimate in "
+                        "the tail (obs_noise TailNoiseConfig.evo_no_tile; 132 = Evo Goblin Barrel). "
+                        "Needs --tail-preset reader2 and an engine with get_evolution_state. With 132 the "
+                        "preset's flight['Goblin Barrel']['fail'] goes from 0.07 to 0.02, since 0.07 counted "
+                        "the evolved throws as a rate.")
     # pool
     p.add_argument("--pool", default=os.path.join("training", "pool_gen2_default.json"))
     p.add_argument("--pool-override", default="", help="JSON merged over --pool")
@@ -123,10 +101,10 @@ def _parse(argv=None):
     # PPO; times in game seconds (see convert_constants)
     p.add_argument("--lr", type=float, default=5e-5)
     p.add_argument("--warmup-lr", type=float, default=5e-4, help="value head, during critic warm-up")
-    p.add_argument("--gamma", type=float, default=0.999, help="discount per game SECOND")
+    p.add_argument("--gamma", type=float, default=0.999, help="discount per game second")
     p.add_argument("--no-tower-potential", action="store_true",
                    help="disable tower potential shaping while retaining the elixir leak penalty")
-    p.add_argument("--gae-lambda", type=float, default=0.9, help="GAE lambda per game SECOND")
+    p.add_argument("--gae-lambda", type=float, default=0.9, help="GAE lambda per game second")
     p.add_argument("--rollout-seconds", type=float, default=500.0, help="game seconds per env per update")
     p.add_argument("--chunk-seconds", type=float, default=50.0, help="minibatch segment length")
     p.add_argument("--rollout-steps", type=int, default=0, help="override, in decisions")
@@ -160,23 +138,20 @@ def _parse(argv=None):
     p.add_argument("--anchor-free-elixir", type=float, default=None, metavar="E",
                    help="decisions where the learner reads E elixir or more carry no WHEN reference: "
                         "their WHEN KL to the clone is left out of the loss and of the --kl-max "
-                        "measurement, and the cloning rows at E or more carry no WHEN target. The "
-                        "human matches include players who stop playing when a match looks lost and "
-                        "sit at a full bar (2026-11-23: 41%% of 3-crown losses hold 10 s or more of "
-                        "it), and the anchor held the learner to that; the reward decides there instead. "
+                        "measurement, and the cloning rows at E or more carry no WHEN target. Human "
+                        "players often stop playing at a full bar when a match looks lost, and the "
+                        "anchor would hold the learner to that; the reward decides there instead. "
                         "Default: off")
     p.add_argument("--anchor-free-behind", action="store_true",
                    help="decisions where more of the learner's Princess Towers are down than of the "
                         "opponent's carry no WHEN reference either (same treatment as "
-                        "--anchor-free-elixir). Live, 2026-11-23: p(play) 0.004 at 8+ elixir once our "
-                        "towers were down and theirs untouched (0.22 with theirs shown at half health), "
-                        "the human habit of giving up a match that looks lost. Default: off")
+                        "--anchor-free-elixir), against the human habit of giving up a match that looks "
+                        "lost. Default: off")
     p.add_argument("--bc-data", default=None, help="bcdata2 root (default: the checkpoint's dataset)")
     p.add_argument("--bc-batch", type=int, default=512, help="human rows per PPO minibatch")
     p.add_argument("--bc-block", type=int, default=2, help="shards read per block")
     p.add_argument("--bc-procs", type=int, default=5)
     p.add_argument("--bc-allow-unready", action="store_true")
-    # 2026-11-27 (imit_shift agent): both default off; unset = the behaviour before they existed.
     p.add_argument("--anchor-ckpt", default=None, metavar="PATH",
                    help="NetV3 checkpoint for the frozen KL reference (ref_net) instead of the init checkpoint. "
                         "The init (fresh-run weights, meta, the cloning rows' dataset/lead/train cfg) is "
@@ -221,18 +196,18 @@ def _parse(argv=None):
 
 # --------------------------------------------------- pure helpers (no engine) ---
 def per_decision(per_second, dt):
-    """A per-game-second factor (gen 1: per 10-tick decision) per dt-tick decision."""
+    """A per-game-second factor as a per-decision factor at dt ticks per decision."""
     return float(per_second) ** (float(dt) / REF_TICKS)
 
 
 def convert_constants(dt, gamma=0.999, gae_lambda=0.9, rollout_seconds=500.0, chunk_seconds=50.0,
                       rollout_steps=0, chunk_steps=0):
-    """Gen 1's per-decision constants at `dt` ticks per decision.
+    """Per-decision PPO constants at `dt` ticks per decision.
 
-    gamma, gae_lambda: per game second -> per decision (x ** (dt / 10)), so the
-    discount horizon and the GAE horizon 1 / (1 - gamma * lambda) are the same
-    number of game seconds at any interval. rollout / chunk: game seconds ->
-    decisions. At dt = 10 every value is gen 1's (0.999, 0.9, 500, 50)."""
+    gamma and gae_lambda go from per game second to per decision (x ** (dt / 10)), so the
+    discount and GAE horizons are the same in game seconds at any interval. rollout / chunk
+    go from game seconds to decisions.
+    """
     if dt != 2.5 and dt != int(dt):
         raise ValueError("supported intervals are whole engine ticks or 2.5 (4 Hz)")
     dt = dt if dt == 2.5 else int(dt)
@@ -250,7 +225,7 @@ def convert_constants(dt, gamma=0.999, gae_lambda=0.9, rollout_seconds=500.0, ch
 
 
 def per_minute(count, steps, dt):
-    """`count` events over `steps` decisions of dt ticks -> events per game minute."""
+    """Events per game minute for `count` events over `steps` decisions of dt ticks."""
     return float(count) / max(1e-9, steps * dt / (60.0 * TICKS_PER_SECOND))
 
 
@@ -268,10 +243,12 @@ def thin(items, k):
 
 
 def self_entries(latest, older=(), latest_share=0.5, max_older=8, seeds=()):
-    """The pool's `self.ckpts`: the latest policy with `latest_share` of the
-    weight, the rest uniform over `seeds` (always kept) and at most `max_older`
-    of `older` (snapshots, oldest first, evenly thinned). Entries are
-    {path, weight, name}; with nothing older the latest takes it all."""
+    """The pool's `self.ckpts` entries {path, weight, name}.
+
+    The latest policy gets `latest_share` of the weight; the rest is uniform over `seeds`
+    (always kept) and at most `max_older` evenly thinned snapshots. With nothing older the
+    latest takes it all.
+    """
     def _e(e):
         e = {"path": e} if isinstance(e, str) else dict(e)
         e.setdefault("name", os.path.splitext(os.path.basename(e["path"]))[0])
@@ -295,10 +272,12 @@ def ckpt_name(path):
 
 def guard_reasons(play_ratio, share_ratios, ppm_ratio, play_lo=0.6, play_hi=1.6, share_lo=0.5,
                   ppm=(0.5, 2.0)):
-    """Why this update breaches the guard ([] = it does not). play_ratio:
-    E[p_play] / E_clone[p_play] on the rollout's states; share_ratios: {card:
-    share of expected plays / the clone's}; ppm_ratio: sampled plays per minute
-    over the warm-up baseline (None = no baseline yet)."""
+    """Reasons this update breaches the guard ([] if none).
+
+    play_ratio: E[p_play] / E_clone[p_play]; share_ratios: {card: share of expected plays /
+    the clone's}; ppm_ratio: sampled plays per minute over the warm-up baseline (None = no
+    baseline yet).
+    """
     out = []
     if play_ratio is not None and math.isfinite(play_ratio):
         if play_ratio < play_lo:
@@ -342,9 +321,10 @@ parse_delay = PB.parse_delay
 
 
 def tail_evo_spec(ids, preset):
-    """--tail-evo-no-tile (2026-11-27, default off): the keys it adds to the envs' obs_v2_noise dict;
-    {} when unset, so the dict (and every worker's TailNoise) is exactly as before. Workers get the
-    keys through the pickled env thunk, not from a module default."""
+    """The keys --tail-evo-no-tile adds to the envs' obs_v2_noise dict ({} when unset).
+
+    Workers get them through the pickled env thunk, not from a module default.
+    """
     ids = sorted({int(x) for x in str(ids or "").replace(",", " ").split()})
     if not ids:
         return {}
@@ -353,7 +333,7 @@ def tail_evo_spec(ids, preset):
     if preset not in obs_noise.TAIL_PRESETS:
         raise SystemExit(f"--tail-evo-no-tile needs --tail-preset reader2 (got {preset!r})")
     if not hasattr(C.E.ClashRoyaleEnv, "get_evolution_state"):
-        raise SystemExit(f"--tail-evo-no-tile needs an engine with get_evolution_state (build/gen2_l); "
+        raise SystemExit(f"--tail-evo-no-tile needs an engine with get_evolution_state; "
                          f"CR_ENGINE is {C.ENGINE}")
     out = {"evo_no_tile": ids}
     if 132 in ids:
@@ -381,11 +361,12 @@ def tail_noise_spec(a, names):
     return spec
 
 
-# ------------------------------------------------------ factorised policy ---
 def card_factors(card_logp):
-    """The composed card log-probabilities (..., hand + 1) of NetV3, split back
-    into its heads -> (log p_play, log p_wait, log pi(slot | play), legal, has).
-    Rows with no playable card (has False) are forced waits."""
+    """Split NetV3's composed card log-probabilities (..., hand + 1) into its heads.
+
+    Returns (log p_play, log p_wait, log pi(slot | play), legal, has); rows with no playable
+    card (has False) are forced waits.
+    """
     slots, lwait = card_logp[..., :-1], card_logp[..., -1]
     legal = torch.isfinite(slots)
     has = legal.any(-1)
@@ -396,19 +377,18 @@ def card_factors(card_logp):
 
 
 def kl_heads(lp, lq):
-    """KL(P || Q) of two composed card distributions, by head -> (kl_when,
-    kl_what, p_play): kl_what is the KL of the slot choice GIVEN a play, and the
-    KL of the composed distributions is kl_when + p_play * kl_what."""
+    """KL(P || Q) of two composed card distributions by head: (kl_when, kl_what, p_play).
+
+    kl_what is the KL of the slot choice given a play; the composed KL is
+    kl_when + p_play * kl_what.
+    """
     lplay_p, lwait_p, lwhat_p, legal, has = card_factors(lp)
     lplay_q, lwait_q, lwhat_q, legal_q, has_q = card_factors(lq)
     zero = torch.zeros_like(lplay_p)
     pp = torch.where(has, lplay_p.exp(), zero)
-    # WHEN is compared only where BOTH can play something. With
-    # --sim2real-anchor-clean the clone's affordability mask comes from the
-    # true values and the learner's from its readings, so one of them can be a
-    # forced wait where the other is not; that row carries no WHEN preference
-    # to copy, and its log p_play of about -1e30 must not reach the loss
-    # (2026-11-22: it gave a WHEN KL of 1e24 and drove --kl-max to its cap).
+    # WHEN is compared only where both can play something. With
+    # --sim2real-anchor-clean the two affordability masks differ, so one side can
+    # be a forced wait; its log p_play of about -1e30 must not reach the loss.
     both_has = has & has_q
     kw = (pp * (lplay_p - torch.where(both_has, lplay_q, lplay_p))
           + lwait_p.exp() * (lwait_p - torch.where(both_has, lwait_q, lwait_p)))
@@ -419,8 +399,7 @@ def kl_heads(lp, lq):
 
 
 def kl_cat(lp, lq):
-    """KL(P || Q) over the last axis of two log-probability tensors that share
-    their -inf (illegal) entries."""
+    """KL(P || Q) over the last axis of two log-probability tensors sharing their -inf entries."""
     ok = torch.isfinite(lp) & torch.isfinite(lq)
     return (lp.exp() * torch.where(ok, lp - lq, torch.zeros_like(lp))).sum(-1)
 
@@ -436,18 +415,14 @@ def head_entropies(card_logp):
 
 
 class TrainNetV3(N3.NetV3):
-    """NetV3 for the PPO update. Same parameters and state-dict keys (it saves
-    and loads as a plain NetV3); two differences in what the engine's update
-    asks of it:
+    """NetV3 for the PPO update; saves and loads as a plain NetV3.
 
-    * the placement of the no-op "card" is a constant (uniform over its legal
-      cells). The engine scores a placement on every decision row, wait rows
-      included (about nine in ten); as a network output it would send the PPO
-      gradient of a placement nobody makes through the shared trunk, and its
-      drift would enter the probability ratio. The rollout uses this class too,
-      so stored and recomputed log-probabilities agree.
-    * the second placement pass for the engine's coverage term (coefficient 0
-      here) is not computed."""
+    * The no-op "card" has a constant placement (uniform over legal cells). The engine
+      scores a placement on every decision row, waits included; as a network output it
+      would push the gradient of a placement nobody makes through the shared trunk. The
+      rollout uses this class too, so stored and recomputed log-probabilities agree.
+    * The second placement pass for the engine's coverage term (coefficient 0) is skipped.
+    """
 
     def _placement_raw(self, hx, card_embeds, card_idx, *args, **kwargs):
         out = super()._placement_raw(hx, card_embeds, card_idx, *args, **kwargs)
@@ -464,10 +439,12 @@ class TrainNetV3(N3.NetV3):
 
 @torch.no_grad()
 def policy_tables(net, batch, chunk=2048):
-    """One pass of `net` over a rollout batch -> {"card": (T, N, hand + 1)
-    composed log-probabilities, "place": (T, N, cells) log-probabilities of the
-    placement of the TAKEN card on rows that placed one (zeros elsewhere),
-    "ability": (T, N, k, 2) logits or None}."""
+    """One pass of `net` over a rollout batch.
+
+    Returns {"card": (T, N, hand + 1) composed log-probabilities, "place": (T, N, cells)
+    log-probabilities of the taken card's placement (zeros on rows without one),
+    "ability": (T, N, k, 2) logits or None}.
+    """
     obs_all = batch["obs"]
     T, N = obs_all.shape[:2]
     flat_all = obs_all.reshape(T * N, -1)
@@ -494,13 +471,12 @@ def policy_tables(net, batch, chunk=2048):
             "ability": None if ab is None else ab.view(T, N, k, 2)}
 
 
-# ---------------------------------------------------------------- pool ---
 def build_pool(base=None, over=None, clone_ckpts=(), clone_fallback="ghost"):
-    """(pool config, note). `base`: dict | JSON path | None, merged over
-    pool_env.DEFAULT_POOL; `over`: dict merged on top. The clone entry's
-    checkpoints are exactly `clone_ckpts`, whatever the JSON holds; with none,
-    the clone weight moves to `clone_fallback` and the note says so. Training
-    draws ghosts from the training split only."""
+    """(pool config, note) from `base` (dict | JSON path | None) and `over` merged on top.
+
+    The clone entry's checkpoints are exactly `clone_ckpts`; with none, the clone weight
+    moves to `clone_fallback` and the note says so. Ghosts come from the training split only.
+    """
     if isinstance(base, str) and not os.path.isabs(base):
         base = os.path.join(REPO, base)
     pool = PE.load_pool_config(base)
@@ -538,7 +514,7 @@ def _kind_row():
 
 
 def kind_summary(rows):
-    """Per-kind sums -> the per-episode figures the log shows."""
+    """Per-episode figures for the log from per-kind sums."""
     out = {}
     for kind, r in rows.items():
         n = r["episodes"]
@@ -560,7 +536,6 @@ def _atomic_save(obj, path):
     os.replace(tmp, path)
 
 
-# -------------------------------------------------------------- trainer ---
 class PoolTrainer(bt.BaseTrainer):
     pipeline_name = "pool"
     replay_prefix = "pool"
@@ -645,7 +620,6 @@ class PoolTrainer(bt.BaseTrainer):
         self.bc = None
         self.progress = None
 
-    # -- envs and pool ---------------------------------------------------------
     def _meta(self, **extra):
         b = self.init_blob
         meta = {"names": b["names"], "decision_ticks": self.dt, "lead": b["lead"],
@@ -674,8 +648,8 @@ class PoolTrainer(bt.BaseTrainer):
         if self._blob is not None:
             self.snapshots = list(self._blob.get("snapshots") or [])
         if not os.path.exists(self.latest_path):
-            # The pool checks that every checkpoint exists before the net does:
-            # the first "latest" is the init checkpoint under this run's interval.
+            # The pool checks that every checkpoint exists before the net is built,
+            # so the first "latest" is the init checkpoint at this run's interval.
             _atomic_save(dict(self.init_blob, decision_ticks=self.dt), self.latest_path)
         over = json.loads(a.pool_override) if a.pool_override else None
         pool, self.pool_note = build_pool(a.pool, over, a.clone_ckpt, a.clone_fallback)
@@ -720,7 +694,6 @@ class PoolTrainer(bt.BaseTrainer):
             return gym.vector.SyncVectorEnv(thunks)
         return gym.vector.AsyncVectorEnv(thunks)
 
-    # -- sim-to-real randomization (opt-in) -----------------------------------------
     def _sim2real_spec(self):
         """The envs' `sim2real` value at the current episode count, or None."""
         a = self.args
@@ -764,7 +737,6 @@ class PoolTrainer(bt.BaseTrainer):
         self.envs.call("set_pool", {"self": {"ckpts": entries}})
         return entries
 
-    # -- checkpoints -------------------------------------------------------------
     def load_checkpoint(self):
         b = self._blob
         if b is None:
@@ -817,14 +789,13 @@ class PoolTrainer(bt.BaseTrainer):
               + ", ".join(f"{e['name']} {e['weight']:.3f}" for e in entries), flush=True)
         return path
 
-    # -- setup -------------------------------------------------------------------
     def setup(self):
         a = self.args
         if a.torch_threads > 0:
             torch.set_num_threads(a.torch_threads)
         keep = (bt.MicroRoyaleNet, bt.run_path, bt.HISTORICAL_CHECKPOINT_DIR)
-        # The engine trainer builds its net through this module global, and
-        # makes two directories under engine/: both stay inside the run.
+        # The engine trainer builds its net through this module global and makes
+        # two directories under engine/; redirect both into the run.
         bt.MicroRoyaleNet = lambda num_ability_slots=0, **_: TrainNetV3(**self.net_cfg)
         bt.run_path = lambda *p: os.path.join(self.run_dir, *p)
         bt.HISTORICAL_CHECKPOINT_DIR = self.snap_dir
@@ -895,7 +866,7 @@ class PoolTrainer(bt.BaseTrainer):
               + (f"\n    POOL NOTE: {self.pool_note}" if self.pool_note else ""), flush=True)
 
     def _anchor_blob(self):
-        """The frozen KL reference's checkpoint: the init, or --anchor-ckpt (2026-11-27, default off)."""
+        """The frozen KL reference's checkpoint: the init, or --anchor-ckpt."""
         path = getattr(self.args, "anchor_ckpt", None)
         if not path:
             return self.init_blob
@@ -973,9 +944,11 @@ class PoolTrainer(bt.BaseTrainer):
         return iter(ld)
 
     def _keep_reset_infos(self, envs):
-        """--priv-critic: the privileged state of the first observation comes
-        with the reset the engine trainer makes (it drops the infos). An extra
-        env.privileged() call instead would not be free of side effects."""
+        """Keep the infos of the engine trainer's reset, which it drops.
+
+        They carry the first observation's privileged state; an extra env.privileged()
+        call would not be free of side effects.
+        """
         inner = envs.reset
         self._reset_infos = None
 
@@ -993,10 +966,9 @@ class PoolTrainer(bt.BaseTrainer):
 
         def step(action):
             t0 = time.perf_counter()
-            # The engine trainer sends target_x / target_y as (n, 1); each env
-            # then gets a 1-element array, which reward.RewardEnv._own_spell
-            # (board noise on, own spell played) passes to float(): a TypeError
-            # under numpy >= 2.4. Flat arrays reach the envs as scalars.
+            # The engine trainer sends target_x / target_y as (n, 1), so each env
+            # gets a 1-element array; RewardEnv._own_spell passes it to float(),
+            # a TypeError under numpy >= 2.4. Flat arrays arrive as scalars.
             action = dict(action)
             for key in ("target_x", "target_y"):
                 action[key] = np.asarray(action[key]).reshape(-1)
@@ -1005,7 +977,6 @@ class PoolTrainer(bt.BaseTrainer):
             return out
         self.envs.step = step
 
-    # -- rollout bookkeeping ---------------------------------------------------------
     def _reset_window(self):
         self._win = {"kstats": {k: _kind_row() for k in PE.KIND_NAMES}, "episodes": 0, "leak": 0.0,
                      "dropped": 0.0, "steps": 0}
@@ -1093,7 +1064,6 @@ class PoolTrainer(bt.BaseTrainer):
         self._win["episodes"] += 1
         self._ep_open[i] = False
 
-    # -- schedules ------------------------------------------------------------------
     def warming(self):
         return self.n_updates < self.args.critic_warmup
 
@@ -1110,17 +1080,14 @@ class PoolTrainer(bt.BaseTrainer):
         return kl, bc
 
     def when_ref(self, obs):
-        """1.0 where a decision keeps its WHEN reference, 0.0 where
-        --anchor-free-elixir exempts it (obs: (..., obs_dim), the learner's rows)."""
+        """1.0 where a decision keeps its WHEN reference, 0.0 where the anchor-free options exempt it."""
         e, b = self.args.anchor_free_elixir, self.args.anchor_free_behind
         if e is None and not b:
             return None
         return BT.when_kept(obs, e, b).float()
 
-    # -- the anchor terms of one minibatch ---------------------------------------------
     def anchor_terms(self, loc):
-        """KL to the clone by head (both directions) and the head entropies of
-        one PPO minibatch, from the update's own tensors."""
+        """Per-head KL to the clone (both directions) and head entropies of one PPO minibatch."""
         tt, ee = loc["tt"], loc["ee"]
         dec, placed = loc["mb_decision"], loc["mb_placed"]
         n_dec = dec.sum().clamp(min=1.0)
@@ -1135,8 +1102,7 @@ class PoolTrainer(bt.BaseTrainer):
         t = {"when_r": (kw_r * dec_w).sum() / n_dec, "when_f": (kw_f * dec_w).sum() / n_dec,
              # the slot choice weighs in by the probability of playing at all
              "what_r": (pp * kh_r * dec).sum() / n_dec, "what_f": (pq * kh_f * dec).sum() / n_dec,
-             # WHERE of the card that was taken: a one-sample estimate of the
-             # expectation over cards
+             # WHERE of the taken card: a one-sample estimate of the expectation over cards
              "where_r": (kl_cat(lpp, lqp) * placed).sum() / n_dec,
              "where_f": (kl_cat(lqp, lpp) * placed).sum() / n_dec}
         zero = torch.zeros((), device=cl.device)
@@ -1184,7 +1150,6 @@ class PoolTrainer(bt.BaseTrainer):
                 self._mb.setdefault("bc_" + k, []).append(float(v.detach() if torch.is_tensor(v) else v))
         return total
 
-    # -- diagnostics on the rollout: learner and clone on the same states ----------------
     @torch.no_grad()
     def diagnose(self, batch, ref=None, cur=None):
         net = self.net
@@ -1270,7 +1235,6 @@ class PoolTrainer(bt.BaseTrainer):
         out["share_ratio"] = {k: round(v, 3) for k, v in ratios.items()}
         return out, ratios
 
-    # -- update -----------------------------------------------------------------------
     def run_update(self):
         cfg, net, a = self.cfg, self.net, self.args
         batch = self.buffer.drain()
@@ -1307,8 +1271,7 @@ class PoolTrainer(bt.BaseTrainer):
         if self._clean is None:
             self._ref = policy_tables(self.ref_net, batch)
         else:
-            # the clone's answer from the true values (the learner's rows keep
-            # the readings: the span is put back before anything else runs)
+            # The clone reads the true values; the span is restored before anything else runs.
             with self._clean.swapped(batch["obs"]):
                 self._ref = policy_tables(self.ref_net, batch)
         diag, ratios = self.diagnose(batch, ref=self._ref)
@@ -1327,9 +1290,9 @@ class PoolTrainer(bt.BaseTrainer):
         try:
             stats = self.updater.update(
                 batch, adv_norm, returns, vf_clip_range,
-                # the engine's card entropy is over the composed (slots, wait)
-                # distribution, i.e. a bonus for playing more: off; the heads
-                # have their own terms in extra_loss
+                # The engine's card entropy is over the composed (slots, wait)
+                # distribution, a bonus for playing more: off. The heads have
+                # their own terms in extra_loss.
                 ent_coef_card=0.0, ent_coef_placement=0.0 if warming else a.ent_where,
                 coverage_coef=0.0, collect_per_card=False, deck_coverage_coef=0.0, aux_scale=0.0)
         finally:
@@ -1401,7 +1364,7 @@ class PoolTrainer(bt.BaseTrainer):
             "kl_coef": kl_c, "kl_boost": self.kl_boost, "bc_coef": 0.0 if warming else bc_c,
             # KL to the clone before this update, over the whole rollout
             "kl_pre": {k: round(v, 7) for k, v in diag["kl_pre"].items()},
-            # share of decisions --anchor-free-elixir left without a WHEN reference
+            # share of decisions left without a WHEN reference by the anchor-free options
             "when_free_share": diag.get("when_free_share"),
             # and through the update's minibatches (first = before any step of this update)
             "kl_upd": {h: mb(h) for h in ("when_r", "what_r", "where_r", "ability_r",

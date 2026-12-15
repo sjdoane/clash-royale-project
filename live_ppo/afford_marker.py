@@ -1,15 +1,18 @@
-"""Ties a checkpoint to --afford-project (2026-11-26 pm, pocket/data owner). A checkpoint trained under the
-projected-affordability rule (runs/imit_timing_1126/AFFORD_RULE.txt; sim hook runs/pocket_1126/fix/afford_lead.py) must
-play live with --afford-project, and only such a checkpoint may. marker(path, blob) -> a reason string when the
-checkpoint carries the rule, None otherwise. Read-only; looks at, in order:
-  1. a sidecar <checkpoint>.afford_lead.json (for a copy kept elsewhere; any JSON with "afford_lead": 1 or a dict);
-  2. pocket.json beside the checkpoint with an "afford_lead" field (imitation models, runs/bc3/<name>/);
-  3. launch.txt of the PPO run folder (the checkpoint's own folder, or the parent of snapshots/) whose last
-     "afford_lead" line is 1 (run_g2_pocket_fresh.sh writes it);
-  4. the blob's ppo["init"] (every PPO snapshot / state names its init): pocket.json beside that init with afford_lead.
-A checkpoint none of these mark returns None: the driver then behaves exactly as before this file."""
+"""Ties a checkpoint to --afford-project.
+
+A checkpoint trained under the projected-affordability rule must play live with
+--afford-project, and only such a checkpoint may. marker(path, blob) returns a reason
+string when the checkpoint carries the rule, else None. Read-only; it looks at, in order:
+  1. a sidecar <checkpoint>.afford_lead.json with "afford_lead" set;
+  2. pocket.json beside the checkpoint with an "afford_lead" field (imitation models);
+  3. launch.txt of the PPO run folder (the checkpoint's folder, or the parent of
+     snapshots/) whose last "afford_lead" line is 1;
+  4. pocket.json beside the blob's ppo["init"] checkpoint, with afford_lead.
+"""
 import json
 import os
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _pocket_has(d):
@@ -48,7 +51,7 @@ def marker(path, blob=None):
             return f"afford_lead 1 in {r}"
     init = ((blob or {}).get("ppo") or {}).get("init") if isinstance(blob, dict) else None
     if init:
-        ip = init if os.path.isabs(init) else os.path.join(str(__import__("pathlib").Path(__file__).resolve().parents[1]), init)
+        ip = init if os.path.isabs(init) else os.path.join(REPO, init)
         r = _pocket_has(os.path.dirname(ip))
         if r:
             return f"its PPO init {init} has afford_lead in {r}"

@@ -1,26 +1,19 @@
-"""Live pocket-mask bookkeeping (driver flag --pocket-mask, DEFAULT OFF).
+"""Live pocket-mask bookkeeping (driver flag --pocket-mask, default off). Pure logic, no engine import.
 
-Pure logic, no engine import, so it is unit-testable: runs/pocket_1126/fix/live/test_pocket_live.py.
+The pocket (troops at engine rows 16-22 of the half whose enemy Princess is dead) may be
+opened in the policy's WHERE mask only for a lane whose tower death is confirmed, and is
+closed for the rest of the match once the game refused a pocket tile in that lane. Lanes
+are the bits of training/fix/pocket_mask.py's state: 1 = left Princess dead, 2 = right.
 
-The pocket (troops at engine rows 16-22 of the half whose ENEMY Princess is dead) may be opened
-in the policy's WHERE mask only for a lane whose tower death is CONFIRMED, and is closed again for
-the rest of the match once the real game refused a pocket tile in that lane.
+Death confirmation (see_tower): the HUD filter's destroyed latch and no numeral read, held
+for `confirm_s` seconds and `min_frames` frames. A numeral read restarts the count and
+un-confirms a confirmed lane at once. A tower at 1-99 HP can have an unreadable numeral, so
+a standing tower can still be confirmed dead; the refusal rule recovers from that at the
+cost of one wasted tap.
 
-Lanes are the bits of runs/pocket_1126/fix/pocket_mask.py's state: 1 = LEFT princess dead, 2 = RIGHT.
-
-Death confirmation (PocketGuard.see_tower): the HUD filter's destroyed latch (hud_live: no
-confident numeral for MISSING_TO_DESTROY frames on a tower under 40 %) AND the numeral unread on
-every frame in between, held for at least `confirm_s` seconds and `min_frames` frames. A numeral
-read (or an un-latch) restarts the count, and a numeral read on a CONFIRMED lane un-confirms it at once
-(2026-11-26; before, only the un-latch did, ~8 s later). KNOWN HOLE: a tower at 1-99 HP can have an unreadable 2-digit
-numeral, so "latched and unread" also holds for a STANDING tower (live 20261125-222630 m1: the left
-Princess stood at 54 HP from 108 s to the end while the live HUD latched it dead at 111 s; the offline
-re-read did the same). The confirmation cannot catch that; the refusal rule below is what recovers
-from it (one wasted tap, then the lane is closed).
-
-Refusal (PocketGuard.see_plays): play_watch judged a play "failed" because its card never left its
-slot (or came back), and that play's tile was a pocket cell of an open lane -> that lane is closed.
-A failed play for any other reason (tap not sent, dropped) is not counted.
+Refusal (see_plays): play_watch judged a play failed because its card never left its slot
+(or came back), and its tile was a pocket cell of an open lane; that lane is closed. Plays
+that failed for any other reason are not counted.
 """
 from __future__ import annotations
 
@@ -32,7 +25,7 @@ class PocketGuard:
     def __init__(self, confirm_s=1.0, min_frames=3, classify=None, log=print, recheck_s=10.0):
         self.confirm_s, self.min_frames = float(confirm_s), int(min_frames)
         # a lane whose numeral was read while the HUD latch said destroyed is in doubt: its next confirm needs
-        # recheck_s seconds without a numeral (the e2e misread replay re-confirmed in a 1 s gap between reads)
+        # recheck_s seconds without a numeral, since a misread can leave short gaps between reads
         self.recheck_s = float(recheck_s)
         self.classify = classify          # (card_id, (x, y)) -> iterable of lane bits whose pocket holds that cell
         self.log = log
@@ -47,7 +40,6 @@ class PocketGuard:
         self._decisions = {}                # (slot, (x, y)) -> (card_id, open bits at the decision)
         self._done = set()                  # play seq already judged
 
-    # -- tower death -----------------------------------------------------------
     def see_tower(self, key, dead, num, t):
         """One HUD reading of an opponent Princess: dead = filter latch, num = numeral value or None."""
         bit = LANES.get(key)
@@ -72,7 +64,7 @@ class PocketGuard:
                 self.log(f"[pocket] {key} un-latched: pocket closed again")
             elif self.confirmed & bit and num is not None:
                 # a numeral read on a confirmed lane: the tower stands, even while the HUD latch still says
-                # destroyed (it needs repeated higher reads to undo, ~8 s in the e2e misread replay)
+                # destroyed (the latch needs repeated higher reads to undo)
                 self.confirmed &= ~bit
                 self.log(f"[pocket] {key} numeral {num} read while latched: pocket closed again")
 
@@ -80,7 +72,6 @@ class PocketGuard:
         """Lanes the mask may open: confirmed and not closed by a refusal."""
         return self.confirmed & ~self.closed
 
-    # -- refusal ---------------------------------------------------------------
     def note_decision(self, slot, tile, card_id, open_bits):
         self._decisions[(int(slot), (int(tile[0]), int(tile[1])))] = (card_id, int(open_bits))
 

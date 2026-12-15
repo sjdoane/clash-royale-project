@@ -18,7 +18,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-# CR_ENGINE_PY points at another engine build's python_ai (a scratch tree).
+# CR_ENGINE_PY can point at another engine build's python_ai.
 ENGINE_PY = os.environ.get("CR_ENGINE_PY", os.path.join(ROOT, "engine", "python_ai"))
 sys.path.insert(0, ENGINE_PY)
 from wikiparse import parse_tables, html_text  # noqa: E402
@@ -29,8 +29,7 @@ OUT = os.path.join(ROOT, "data", "wiki", "level11.json")
 API = "https://clashroyale.fandom.com/api.php"
 UA = "cr-robot-card-audit/0.1"
 MIN_INTERVAL = 0.6
-# Derived from the engine, never copied: a new Evolution or Hero id is picked
-# up without an edit here.
+# Read from the engine so new Evolution or Hero ids need no edit here.
 EVOLUTION_IDS = tuple(cre.get_evolution_card_ids())
 HERO_IDS = tuple(i for i in sorted(cre.get_all_card_ids()) if cre.get_card_info(i)["is_hero"])
 

@@ -20,7 +20,7 @@ Both need ios/geometry.json from engine/perception/tools/calibrate_ios.py.
 --stock runs the engine's mvp_loop alone with its stock perception and network,
 for comparison; it needs a base-deck checkpoint that this repository does not ship.
 
-A generation-2 (NetV3) checkpoint needs the engine it was trained on, chosen
+A NetV3 checkpoint needs the engine it was trained on, chosen
 with the CR_ENGINE environment variable (live_ppo/engine_pick.py reads it from
 the checkpoint's launch.txt).
 
@@ -59,9 +59,8 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
-# CR_ENGINE selects an engine root other than REPO/engine. live_ppo/driver.py and
-# training/common.py read the same variable; the driver is started in that engine's
-# perception/ directory.
+# CR_ENGINE selects an engine root other than REPO/engine (read by live_ppo/driver.py and
+# training/common.py too); the driver runs in that engine's perception/ directory.
 ENGINE = (Path(os.environ["CR_ENGINE"]).expanduser().resolve() if os.environ.get("CR_ENGINE")
           else REPO / "engine")
 LOOP = ENGINE / "perception" / "live" / "mvp_loop.py"
@@ -72,14 +71,12 @@ from state_pipeline import DEFAULT_FLAGS  # noqa: E402
 # --stock: base-id 2.6 deck and the engine's stock network.
 STOCK_CKPT = REPO / "checkpoints" / "partner" / "model_weights_ep76728.pth"
 DECK_26 = [15, 6, 25, 40, 24, 72, 33, 7]
-# Default for the driver path when --checkpoint is not given: a generation-1
-# checkpoint, sampled at temperature 0.5. It is not shipped.
-DRIVER_CKPT = REPO / "remote_results" / "ppo_league26_ep138708.pth"
+# Default for the driver path: the final checkpoint (scripts/fetch_assets.sh).
+DRIVER_CKPT = REPO / "checkpoints" / "final" / "ep0686969.pth"
 DRIVER_TEMP = 0.5
-# Generation-2 (v3) checkpoints: temperature 0.5 for the card and the tile (the
-# play/wait decision stays at 1.0). In 1,000 held-out simulated matches this won
-# about 10 points more often than the training temperature of 1.0. --temp 1.0
-# restores sampling at the training temperature.
+# v3 checkpoints: temperature 0.5 for the card and the tile (the play/wait decision stays
+# at 1.0), chosen on held-out simulated matches. --temp 1.0 samples at the training
+# temperature.
 V3_TEMP = 0.5
 # Unit detector weights for the driver's YOLO side-car: YOLOv8, 198 classes, fine-tuned
 # on our own live matches (scripts/fetch_assets.sh downloads it).
@@ -96,8 +93,7 @@ def fail(msg: str) -> None:
 
 
 def driver_train_deck() -> list:
-    """TRAIN_DECK as live_ppo/driver.py defines it (its adapter refuses any other
-    deck). Read from the source: importing the driver starts it."""
+    """TRAIN_DECK as live_ppo/driver.py defines it, read from the source (importing the driver starts it)."""
     import ast
     for node in ast.parse(DRIVER.read_text()).body:
         if isinstance(node, ast.Assign) and any(
@@ -107,10 +103,9 @@ def driver_train_deck() -> list:
 
 
 def check_checkpoint_v3(path: Path, blob: dict) -> dict:
-    """A generation-2 (NetV3) checkpoint: the generation-2 engine is selected, the deck
-    it was trained on is the driver's, and it loads through the loader the driver uses
-    (training/obs_compat.load_policy_v3: observation length, card ids, the hash of
-    training/net_v3.py, the state dict)."""
+    """Check a NetV3 checkpoint: the selected engine fits it, its deck is the driver's, and it
+    loads through training/obs_compat.load_policy_v3 (observation length, card ids, the hash
+    of training/net_v3.py, the state dict)."""
     import policy_v3                                   # live_ppo/, on sys.path above
     sys.path[:0] = [str(ENGINE), str(ENGINE / "python_ai")]
     try:
@@ -128,7 +123,7 @@ def check_checkpoint_v3(path: Path, blob: dict) -> dict:
                         driver_deck=driver_train_deck(), train_deck=TC.HOG26_DECK)
         _, meta = OC.load_policy_v3(str(path), blob)
     except ValueError as exc:                          # V3Error is a ValueError
-        fail(f"{exc}\n  a generation-2 checkpoint needs the engine it was trained on: set CR_ENGINE "
+        fail(f"{exc}\n  a v3 checkpoint needs the engine it was trained on: set CR_ENGINE "
              f"to that engine (live_ppo/engine_pick.py reads it from the checkpoint's launch.txt)")
     finally:
         if not had:     # training.common sets a default the hand reader must not see
@@ -152,7 +147,7 @@ def check_checkpoint_v3(path: Path, blob: dict) -> dict:
 def check_checkpoint(path: Path, stock: bool = False) -> dict:
     """Check that the checkpoint loads, carries the deck its path expects and fits
     the network that path builds. Driver path: the driver's training deck and the
-    one-ability-slot network (or a net_v2); generation-2 checkpoints go to
+    one-ability-slot network (or a net_v2); v3 checkpoints go to
     check_checkpoint_v3. --stock: the base-id 2.6 deck and the stock network."""
     import torch
     if not path.is_file():
@@ -160,7 +155,7 @@ def check_checkpoint(path: Path, stock: bool = False) -> dict:
     blob = torch.load(path, map_location="cpu", weights_only=False)
     if isinstance(blob, dict) and blob.get("arch") == "v3":
         if stock:
-            fail(f"{path.name} is a generation-2 (v3) checkpoint: it runs on the driver "
+            fail(f"{path.name} is a v3 checkpoint: it runs on the driver "
                  "path only, drop --stock")
         return check_checkpoint_v3(path, blob)
     if not isinstance(blob, dict) or "model" not in blob:
@@ -201,7 +196,7 @@ def check_checkpoint(path: Path, stock: bool = False) -> dict:
         if not os.environ.get("CR_ENGINE"):
             raise
         fail(f"{path.name} does not fit the net of the engine CR_ENGINE selects ({ENGINE}); "
-             "a checkpoint that is not generation-2 runs on engine/, without CR_ENGINE\n  "
+             "a v1 / v2 checkpoint runs on engine/, without CR_ENGINE\n  "
              + str(exc).splitlines()[0])
     missing = [k for k in missing if not k.startswith(("place_hires", "place_ctx_hi"))]
     if missing or unexpected:
@@ -231,8 +226,7 @@ def check_detector(weights: Path) -> None:
 
 
 def check_replay(frames: Path, start: int, dest: Path) -> int:
-    """--replay: the frame directory has frames; the first one served stands in
-    for the launch screenshot."""
+    """--replay: check the frame directory and copy the first frame served as the launch screenshot."""
     files = sorted(frames.glob("f*.jpg"))
     if len(files) <= start:
         fail(f"{frames} has {len(files)} f*.jpg frames; --replay-from {start} leaves none")
@@ -358,19 +352,19 @@ def driver_temp(args, arch: str = "v1") -> float:
 
 
 def build_cmd(args, run_dir: Path, capture: list, checkpoint: Path, arch: str = "v1") -> list:
-    """The command line of the run. The mvp_loop arguments are the same on both
-    paths; the driver path puts them after `--`, behind the driver's own flags.
-    `arch` is the checkpoint's kind from check_checkpoint: a v3 checkpoint gets its
-    own default temperature, and --tactical reaches it as the driver's own flags
-    (the driver keeps the tactical layer off for v3 whatever the loop is told)."""
+    """The command line of the run.
+
+    The mvp_loop arguments are the same on both paths; the driver path puts them after
+    `--`. For a v3 checkpoint (`arch`), --tactical is passed as driver flags, since the
+    driver keeps the tactical layer off for v3 whatever the loop is told."""
     loop = ["--policy", "neural", *capture,
             "--checkpoint", str(checkpoint),
             "--seconds", str(args.seconds), "--reserve", str(args.reserve),
             "--confirm-log", str(run_dir / "placements.jsonl")]
     if args.act:
         loop.append("--act")
-    # The generation-2 checkpoints were trained and evaluated without the engine's
-    # tactical layer (Cannon/Fireball advisor and solvency gate); the stock network needs it.
+    # Our checkpoints were trained without the engine's tactical layer (Cannon/Fireball
+    # advisor and solvency gate); the stock network needs it.
     if args.no_tactical or not (args.stock or args.tactical):
         loop.append("--no-tactical")
     if args.ignore_staleness:
@@ -419,11 +413,11 @@ def parse_args(argv=None):
                     help="elixir the solvency gate holds while nothing attacks")
     ap.add_argument("--ignore-staleness", action="store_true")
     ap.add_argument("--stock", action="store_true",
-                    help="the old path: mvp_loop alone with its stock perception "
+                    help="mvp_loop alone with its stock perception "
                          "(no driver, no YOLO side-car, no recording)")
     ap.add_argument("--temp", type=float, default=None,
                     help=f"driver path: policy sampling temperature (default {DRIVER_TEMP}; "
-                         f"{V3_TEMP} for a generation-2 checkpoint, where it is the WHAT / "
+                         f"{V3_TEMP} for a v3 checkpoint, where it is the WHAT / "
                          "WHERE temperature)")
     ap.add_argument("--det-weights", type=Path, default=DEFAULT_DET,
                     help="driver path: unit detector weights for the YOLO side-car "
@@ -453,7 +447,6 @@ def parse_args(argv=None):
         args.checkpoint = STOCK_CKPT if args.stock else DRIVER_CKPT
     extra = shlex.split(args.driver_flags)
     if "--" in extra or any(f.split("=")[0] in ("--act", "--ensure-match") for f in extra):
-        # Actuation is selected by the top-level launcher flag.
         ap.error("--driver-flags takes driver.py flags only; --act is play_live's own flag")
     if args.replay is not None:
         if args.act:

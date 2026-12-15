@@ -1,17 +1,17 @@
-"""Behaviour-cloning data from recorded human matches, for ANY deck.
+"""Behaviour-cloning data from recorded human matches, for any deck.
 
-Run from the repo root with CR_ENGINE=build/gen2/engine PYTHONDONTWRITEBYTECODE=1:
+Run from the repo root with CR_ENGINE=<engine tree> PYTHONDONTWRITEBYTECODE=1:
 
     .venv/bin/python -m training.replay_bc pilot --fresh            # regenerate the pilot, one command
     .venv/bin/python -m training.replay_bc plan  --root data/bc2/gen50k --others 50000
     .venv/bin/python -m training.replay_bc build --root data/bc2/gen50k [--fresh] [--procs 6]
     .venv/bin/python -m training.replay_bc stats --root data/bc2/pilot
     .venv/bin/python -m training.replay_bc verify --root data/bc2/pilot --n 40
-    .venv/bin/python -m training.replay_bc recheck --root data/bc2/pilot --n 300   # still what today's code writes?
+    .venv/bin/python -m training.replay_bc recheck --root data/bc2/pilot --n 300   # still what the code writes?
     .venv/bin/python -m training.replay_bc table --like data/bc2/pilot   # 20k / 50k / 250k totals
     .venv/bin/python -m training.replay_bc finish --root data/bc2/hog_g2  # complete + verify + recheck -> READY
 
-The gen-2 datasets (tower guard on, wait rows every 5 ticks):
+Datasets with the tower guard on and wait rows every 5 ticks:
 
     .venv/bin/python -m training.replay_bc plan  --root data/bc2/hog_g2 --others 0
     .venv/bin/python -m training.replay_bc build --root data/bc2/hog_g2 --convention conv2g --grid 5 --mirror both --procs 8
@@ -43,15 +43,14 @@ per `env.step` call, holding the observation returned by the previous call
 and the human's action at that tick. With the convention's tower guard on
 (ghost.Guard: datasets only, never parity or evaluation) every stored
 observation is a guarded board, and each row says whether the guard has
-intervened yet (F_GUARD) and how much health it has given back (g_own, g_opp). The observation length is read off the
-wrapper when a dataset is created and stored in dataset.json.
+intervened yet (F_GUARD) and how much health it has given back (g_own, g_opp).
+The observation length is read off the wrapper when a dataset is created and
+stored in dataset.json.
 
 Rows: every tick at which the human played or used an ability, plus a wait row
-every `grid` ticks (default reward.SKIP_TICKS = 10 = the 1 Hz at which the
-policy decides, so a wait row is exactly a state the policy is asked about; a
-denser grid only adds near-duplicates of the same second, and the loader can
-thin waits but could never add them), plus bookkeeping rows (K_AUX) at the
-ticks a late play was retried.
+every `grid` ticks (default reward.SKIP_TICKS, the policy's decision interval,
+so a wait row is a state the policy is asked about), plus bookkeeping rows
+(K_AUX) at the ticks a late play was retried.
 
 The replay convention (clock, start elixir, levels, tower troops, what happens
 to a play that is not possible, tower guard) is training.ghost.CONVENTION and
@@ -91,7 +90,6 @@ class StaleDataset(RuntimeError):
     """The data on disk was made under another convention / code / engine."""
 
 
-# ============================================================== adapter ===
 def convention(name=None, **over):
     """The replay convention as a plain dict: ghost.CONVENTION, or the one of
     that name in ghost.CONVENTIONS, with fields replaced (None = keep)."""
@@ -113,7 +111,7 @@ def full_convention(cv):
 
 
 def named_convention(cv):
-    """Today's definition of the convention a stored dict names: the
+    """The current definition of the convention a stored dict names: the
     ghost.CONVENTIONS entry before the first "+", with the fields the name
     lists as overrides taken from the stored dict."""
     base, _, over = str(cv["name"]).partition("+")
@@ -174,7 +172,7 @@ _OBS_DIM = {}
 
 
 def wrapper_obs_dim(cv=None):
-    """Length of the observation GhostEnv.step returns today."""
+    """Length of the observation GhostEnv.step returns now."""
     cv = full_convention(cv or convention())
     key = json.dumps(cv, sort_keys=True)
     if key not in _OBS_DIM:
@@ -222,7 +220,6 @@ def check_dataset(root):
     return ds
 
 
-# =========================================================== generation ===
 def _opp_state(s1):
     return tuple(int(s1.stats[k]) for k in _OPP_KEYS)
 
@@ -392,7 +389,7 @@ def simulate(store, m, side, mirrored=False, cv=None, grid=None, obs_dim=None):
 
 
 def replay_stored(store, ep, rows, cv, dense=None, stop_at=None, grid=None):
-    """Round trip: rebuild the match and apply the STORED actions at the stored
+    """Round trip: rebuild the match and apply the stored actions at the stored
     ticks (the other seat is the ghost again, the tower guard the convention's).
     `dense(k)` -> stored observation of row k, compared bit for bit with what
     the wrapper returns now. `grid`: the dataset's (default: the largest step).
@@ -454,7 +451,6 @@ def env_grid(rows):
     return max(1, int(rows["skip"].max())) if len(rows) else G.SKIP_TICKS
 
 
-# ============================================================ the plan ===
 def side_tables(store):
     """Per recorded side (flat index match * 2 + side): own play count, Hog
     group (0 other, 1 any-form variant, 2 exact list), deck id, eligibility."""
@@ -510,8 +506,8 @@ def plan(store, others, seed=0, top=1000, floor=None, min_plays=4, hog=True, per
 
     * every eligible Hog 2.6 side (any form; group 2 = the exact list),
     * `others` further sides: a uniform sample of the eligible non-Hog sides,
-      which IS the real deck frequency (no archetype weights), except that
-      each of the `top` most played decks is given at least `floor` TRAINING
+      which is the real deck frequency (no archetype weights), except that
+      each of the `top` most played decks is given at least `floor` training
       sides (tag T_FLOOR; the uniform part shrinks to keep the total).
     Eligible: both decks load and the cloned side has >= min_plays plays.
     Validation matches (ghost.is_val_tag) are sampled like any other and go to
@@ -572,7 +568,6 @@ def write_plan(root, man, info, decks):
         json.dump(info, f, indent=1)
 
 
-# ============================================================ the build ===
 _WK = {}
 
 
@@ -729,7 +724,7 @@ def build(root, procs=6, mirror="both", fresh=False, grid=None, values="float32"
 
 
 def complete(root):
-    """Is every planned shard on disk, built from today's plan under the
+    """Is every planned shard on disk, built from the current plan under the
     dataset's own fingerprint, with no failed simulation? -> dict."""
     out = {"complete": False, "shards_planned": 0, "shards_missing": 0, "failed_sims": 0}
     need = [os.path.join(root, n) for n in ("dataset.json", "manifest.npy", "build.json")]
@@ -786,7 +781,6 @@ def finish(root, n_verify=40, n_recheck=300, seed=0, log=print):
     return res
 
 
-# ============================================================== reports ===
 def _card_id(name):
     from python_ai.deck import _lookup
     return int(_lookup(name))
@@ -937,14 +931,14 @@ def verify(root, n=40, seed=0, log=print):
 
 
 def recheck(root, n=300, seed=0, log=print):
-    """Is this dataset still what the CURRENT code and convention would write?
+    """Is this dataset still what the current code and convention would write?
     Re-simulates `n` stored episodes and compares rows, observations, episode
     records (the file fingerprint in dataset.json only says that a file changed,
     not whether the change matters)."""
     ds = D.BCDataset(root)
     old = ds.info["fingerprint"]
     cv = full_convention(old["convention"])
-    cur = named_convention(cv)      # what the convention of that name is today
+    cur = named_convention(cv)      # what the convention of that name is now
     same_cv = {k: v for k, v in cv.items() if k != "name"} == {k: v for k, v in cur.items() if k != "name"}
     fp = fingerprint(cv, old["grid"])
     res = {"stored_convention": cv["name"], "current_convention": cur["name"], "same_convention_fields": same_cv,

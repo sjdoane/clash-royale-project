@@ -2,16 +2,35 @@
 
     .venv/bin/python -m pytest training/tests -q
 """
+import json
+import os
+import tempfile
+
 import numpy as np
 
 from training import common as C  # noqa: F401  (sets CLASH_DECK first)
 from training import reward as R
 
 
+def _deck_pool():
+    """The panel's deck list with the name and bucket fields RealDeckSampler expects."""
+    with open(os.path.join(C.REPO, "evals", "panel", "meta_api_pool_live1128.json")) as fh:
+        blob = json.load(fh)
+    for i, deck in enumerate(blob["decks"]):
+        deck["name"] = deck["bucket"] = f"r{i:04d}"
+    path = os.path.join(tempfile.mkdtemp(), "pool.json")
+    with open(path, "w") as fh:
+        json.dump(blob, fh)
+    return path
+
+
+DECK_POOL = _deck_pool()
+
+
 def _run_episode(policy, seed=0, k=0.0, gamma=0.999, max_steps=400, **cfg):
     spec = dict(gamma=gamma, w_tower=1.0, k=k, leak_worst=0.2, draw=0.0)
     env = R.RewardEnv({"opponent": "teacher", "teacher_stage": 0,
-                       "reward_spec": spec, "real_pool": R.C.data_dir("decks", "train_pool.json"),
+                       "reward_spec": spec, "real_pool": DECK_POOL,
                        "scenario_seed": seed, "defensive_scenario_prob": 0.0, **cfg})
     rng = np.random.default_rng(seed)
     obs, _ = env.reset(seed=seed)
@@ -65,13 +84,10 @@ def _full_tower_obs():
 
 
 def test_tower_damage_is_level_aware():
-    """A tower's damage fraction is over ITS OWN max hp at any level (engine item 44).
-
-    The old convention read a level-15 tower's first ~31% of damage as none.
-    """
+    """A tower's damage fraction is over its own max hp at any level."""
     if not C.TOWER_OBS_OWN_MAX:
         import pytest
-        pytest.skip("engine predates item 44")
+        pytest.skip("engine reads tower hp over a fixed max")
     for level in (11, 13, 15):
         g = C.CE([int(c) for c in C.HOG26_DECK.split(",")], [int(c) for c in C.HOG26_DECK.split(",")], 3000)
         assert g.set_team_level(1, level)
@@ -108,7 +124,7 @@ def test_formula_synthetic():
 def test_leak_noop_match_and_coefficient():
     env, obs, F, leak, rew, term = _run_episode(_noop, seed=3, max_steps=400)
     total_gen = R.max_match_elixir()
-    # ~278 over 3600 ticks; ~193 under the 3000-tick match of engine patch 0004.
+    # ~278 over 3600 ticks; ~193 over a 3000-tick match.
     assert 150 < total_gen < 300
     # Never spending: everything generated after the bar first fills is leaked
     # (minus what the episode did not run).
@@ -148,7 +164,7 @@ def test_opp_level_fixed_and_curriculum():
     set_opp_level_cap moves the cap."""
     if not hasattr(C.CE, "LEVEL_START"):
         import pytest
-        pytest.skip("pre-gen-2 engine: no per-team level")
+        pytest.skip("older engine: no per-team level")
     env = _level_env(13)
     for s in (1, 2):
         _, info = env.reset(seed=s)
@@ -166,10 +182,9 @@ def test_opp_level_fixed_and_curriculum():
     assert info["opp_level"] == 11
 
 
-# ------------------------------------------------------- decision interval ---
 def test_decision_ticks_default_changes_nothing():
-    """No key = 10 ticks per step, as before the key existed: the same episode,
-    value for value, as asking for 10 or passing skip_frames=10 by hand."""
+    """No key = 10 ticks per step: the same episode, value for value, as asking
+    for 10 or passing skip_frames=10 by hand."""
     assert R.SKIP_TICKS == 10
     a = _run_episode(_random, seed=6, max_steps=60)
     b = _run_episode(_random, seed=6, max_steps=60, decision_ticks=10)
@@ -179,7 +194,7 @@ def test_decision_ticks_default_changes_nothing():
     assert int(a[0].game.get_current_tick()) == 10 * len(a[4])
     env = R.RewardEnv({"opponent": "teacher", "teacher_stage": 0, "scenario_seed": 6, "defensive_scenario_prob": 0.0,
                        "reward_spec": dict(gamma=0.999, w_tower=1.0, k=0.0, leak_worst=0.2, draw=0.0),
-                       "real_pool": R.C.data_dir("decks", "train_pool.json")})
+                       "real_pool": DECK_POOL})
     rng = np.random.default_rng(6)
     obs, _ = env.reset(seed=6)
     for i in range(60):

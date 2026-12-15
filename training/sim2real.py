@@ -1,10 +1,9 @@
-"""Sim-to-real randomization for gen-2 training and evaluation (opt-in).
+"""Opt-in sim-to-real randomization of the actor's observation and action.
 
-What the live driver gives the policy differs from what the simulator gives it
-in ways the board noise (training/obs_noise.py), the tail noise and the
-actuation delay (training/reward.py) do not cover. This module adds them, each
-behind its own switch, each with a range taken from the live recordings (the
-sources are in training/SIM2REAL_REPORT.md and next to every default below).
+Covers the differences between the live driver and the simulator that the board
+noise (training/obs_noise.py), the tail noise and the actuation delay
+(training/reward.py) do not. Each has its own switch and a range measured on
+recorded live matches.
 
   name      what it models                                             drawn
   elixir    the HUD digit: an integer (floor), its tick-over phase,     match + step
@@ -13,7 +12,7 @@ sources are in training/SIM2REAL_REPORT.md and next to every default below).
   hand      a slot read as empty / as another card for a few frames     match + step
   clock     the match clock in whole seconds, off by up to 1 s          match
   towers    a tower numeral held at its last value while unreadable     match + step
-  opptrack  opponent cycle block and spend built from DETECTED plays    match
+  opptrack  opponent cycle block and spend built from detected plays    match
             (the simulated detector that already feeds the opponent
             state estimate), not from the truth
   oppdet    that detector's miss / unknown / false / late rates         match
@@ -25,25 +24,18 @@ sources are in training/SIM2REAL_REPORT.md and next to every default below).
   levels    opponent one level above / below what the policy is told    match
             (the engine's only handle on unit-stat error)
 
-Two time scales: every episode draws a strength `s` (scale x U(scale_range))
-and its own systematic parameters (this device is slow, this reader is off
-today); inside the episode errors are events with a duration in engine ticks,
-so a slot stays unreadable and a tap burst stays a burst, as live.
+Each episode draws a strength s = scale x U(scale_range) and its own systematic
+parameters; within the episode, errors are events lasting some engine ticks. s = 0
+passes the action, step length and observation object through untouched.
+Structural differences (integer elixir, whole-second clock, detected opponent
+plays) are on with probability min(1, s); rates and durations scale with s.
 
-s = 0 is exactly the clean environment: the action, the step length and the
-observation object are passed through untouched. Structural differences
-(integer elixir, whole-second clock, detected opponent plays) are on with
-probability min(1, s) per episode; rates and durations scale linearly with s.
+The reward, shaping, info["priv"] and the opponent see the true state. The layer
+reads only ENGINE_READS from the engine, the state the live driver also has.
 
-Only the ACTOR's observation and its action are touched. The reward, the
-shaping terms, info["priv"] (the privileged-critic input) and the opponent see
-the true state. The layer reads from the engine only what the live driver has:
-ENGINE_READS below (a test holds it to that list).
-
-Use: env config key `sim2real` = "v1" | a JSON path | a dict
-{"preset": "v1", "scale": 1.0, "scale_range": [0.0, 1.5], "only": [...],
-"off": [...], <any Sim2RealConfig field>: value}; `cli_spec` builds it from the
-command-line flags of ppo_pool / eval_ghost. Without the key nothing here runs.
+Env config key `sim2real`: "v1", a JSON path, or a dict {"preset", "scale",
+"scale_range", "only", "off", <any Sim2RealConfig field>}. `cli_spec` builds it
+from command-line flags.
 """
 import contextlib
 import dataclasses
@@ -81,23 +73,18 @@ def _layout():
 
 
 def clean_span():
-    """(a, b): the one contiguous stretch of the observation the layer may
-    change (elixir, slot costs, hand one-hots, the time / spend / tower
-    scalars, the cycle block, the level entries)."""
+    """(a, b): the contiguous observation slice the layer may change."""
     L = _layout()
     return int(L["S"]), int(L["LEVEL"]) + 4
 
 
 @dataclasses.dataclass
 class Sim2RealConfig:
-    # -- strength ----------------------------------------------------------------
     scale: float = 1.0
     scale_range: tuple = None                 # (lo, hi): per-episode U(lo, hi) x scale
-    #: also put the true values of every entry the layer may change into
-    #: info["s2r_clean"] (clean_span()): for the trainer's frozen reference
-    #: policy, never for the actor. Not a randomization.
+    #: put the true values of clean_span() into info["s2r_clean"], for the
+    #: trainer's frozen reference policy (never the actor).
     publish_clean: bool = False
-    # -- switches ----------------------------------------------------------------
     elixir: bool = True
     refill: bool = True
     hand: bool = True
@@ -110,99 +97,77 @@ class Sim2RealConfig:
     timing: bool = True
     hold: bool = True
     levels: bool = True
-    # -- elixir (live feeds the integer digit; runs/live/20261120-185026 and
-    #    20261122-174340: 476/476 decisions integer) -------------------------------
-    #: elixir added before the floor: when the digit ticks over relative to the
-    #: true bar. Measured read - truth: mean -0.56 against -0.50 for a pure floor,
-    #: and the digit one below the floor on up to 15 % of the frames away from our
-    #: plays (1,927 frames, one match; the truth is reconstructed and drifts, so
-    #: 15 % is an upper bound: the range runs from just past it to a slightly
-    #: early digit, the pure floor inside).
+    # elixir: live play reads the integer HUD digit.
+    #: elixir added before the floor, i.e. when the digit ticks over relative to the
+    #: true bar. The range spans a slightly late to a slightly early digit.
     elixir_offset: tuple = (-0.25, 0.05)
-    #: P(the digit is off by one for a moment after one of our plays). Bar drop
-    #: seen 0.13-0.44 s after tap end (n = 32); mismatch within 1 s of a play
-    #: 41 % of frames against 15 % elsewhere (upper bounds).
+    #: P(the digit is off by one for a moment after one of our plays).
     elixir_transient_p: tuple = (0.0, 0.3)
-    elixir_transient_ticks: tuple = (3, 10)   # mismatch runs: median 2, mean 4.4, max 15 frames at 11 fps
-    elixir_minus_share: float = 0.8           # -1 on 14.6 % of frames, +1 on 3.6 %
-    #: P(per decision) of a misread away from plays: labelled digit accuracy
-    #: 99.95 % [99.92, 99.98] (runs/perception/STATE_ACCURACY_REPORT.md).
+    elixir_transient_ticks: tuple = (3, 10)
+    elixir_minus_share: float = 0.8           # share of transients that read one low
+    #: P(per decision) of a digit misread away from plays (labelled accuracy 99.95 %).
     elixir_misread_p: float = 0.0005
-    # -- refill: slot empty after the card leaves. Median 1.37 s, p5-p95 1.25-1.55
-    #    (n = 32, 20261120-185026); median 1.34 s (n = 41, 20261120-093139). ---------
+    # refill: the slot shows empty for about 1.35 s after its card leaves.
     refill_ticks: tuple = (12.0, 16.0)
-    # -- hand misreads: slot accuracy 99.13 % [98.96, 99.29] on human play, about
-    #    half of the errors from drags the bot never makes -> 0.4 % per slot-frame.
+    # hand: 0.4 % misreads per slot-frame (half the error rate measured on human play,
+    # whose drags the bot never makes).
     hand_misread_p: float = 0.004
     hand_misread_steps: float = 2.0           # mean duration, decisions
     hand_blank_share: float = 0.5             # read as empty; else as another card of our deck
-    # -- clock: within 1 s on 99.68 % of labelled frames; fed in whole seconds. ----
+    # clock: fed in whole seconds, within 1 s of the truth.
     clock_offset_ticks: tuple = (-10, 10)
-    # -- towers: numerals correct on 99.3-99.8 % of frames, own right Princess
-    #    97.76 % (level badge over the numeral); the reader holds the last value.
+    # towers: the reader holds the last value while a numeral is unreadable. Our right
+    # Princess is misread more often (the level badge covers its numeral).
     tower_stale_p: float = 0.005
     tower_stale_steps: float = 3.0
     tower_own_right_mult: float = 4.0
-    # -- oppdet: the engine detector's rates, per episode between its defaults
-    #    (miss 0.03-0.04, unknown 0.02, false 0.02) and twice-the-measured-minus-
-    #    default, so the range is centred on what the driver's fused opponent
-    #    plays scored on the test videos (runs/perception/STATE_ACCURACY_REPORT.md,
-    #    89 gold plays): miss 0.146 [0.09, 0.23], card identity wrong 0.213
-    #    [0.12, 0.35] (37/47 right), false plays 0.073 [0.03, 0.15].
+    # oppdet: the engine detector's rates, drawn per episode between its defaults and
+    # these upper ends, so the range is centred on the live reader's measured rates
+    # (miss 0.15, wrong card 0.21, false play 0.07).
     oppdet_miss_hi: float = 0.25
     oppdet_unknown_hi: float = 0.40
     oppdet_false_hi: float = 0.13
     oppdet_late_hi: float = 0.15              # not measured; the engine default is 0.05
-    # -- tapfail: 0 of 32 with the current driver (95 % bound 9 %), 9 of 45 with the
-    #    old one, four of them in a row. Per-episode share of taps that fail; bursts
-    #    by a two-state chain.
+    # tapfail: per-episode share of taps that fail; bursts come from a two-state chain.
     tapfail_p: tuple = (0.0, 0.06)
     tapfail_burst: float = 0.5                # P(fail | the previous attempt failed)
-    tapfail_ticks: int = 16                   # play_watch: judged 1.2 s after tap end (0.38 s)
-    # -- place: stationary troops landed on the commanded tile 10 of 12 times
-    #    (two doubtful); no tile error shown. Conservative.
+    tapfail_ticks: int = 16                   # how long the driver shows a failed tap in flight
+    # place: a placement that lands one tile off. No such error was measured; conservative.
     place_p: tuple = (0.0, 0.05)
-    # -- timing: 2 Hz driver, 313 intervals: median 0.550 s, p90 0.58, max 0.60.
+    # timing: the 2 Hz driver's decision interval has a median of 0.55 s.
     timing_extra_ticks: tuple = (0.3, 0.8)
-    # -- hold: 0 stale-frame holds in 645 recorded decisions (95 % bound 0.46 %).
+    # hold: decisions skipped on a stale board frame (none seen live; upper bound).
     hold_p: tuple = (0.0, 0.004)
     hold_continue: float = 0.5                # P(the next decision is skipped too)
-    # -- levels: not measurable from recordings (friendly play is level 11 both
-    #    sides; card levels differ per card). P(opponent is one level off).
+    # levels: P(the opponent is one level off). Not measurable from recordings.
     levels_p: float = 0.3
-    # -- elixir estimate (opt-in, not a randomization; SIM2REAL_REPORT.md section 9):
-    #    the digit stream above goes through the estimator the live driver runs
-    #    (live_ppo/elixir_estimate.py: dead reckoning at the regeneration rate,
-    #    corrected at each tick-over) and the observation carries its fractional
-    #    estimate instead of the digit. The layer feeds it once per decision, and
-    #    tells it of our plays when they are chosen and when they are seen to land.
+    # Elixir estimate (opt-in, not a randomization): the digit stream goes through the
+    # live driver's estimator (live_ppo/elixir_estimate.py) and the observation carries
+    # its fractional estimate. It is fed once per decision and told of our plays when
+    # they are chosen and when they land.
     elixir_est: bool = False
     elixir_est_kw: dict = None                # ElixirEstimator keyword arguments
-    #: with `elixir_est`, the digit's timing is this range instead of
-    #: `elixir_offset`. Measured against the bar's fill (section 9): the digit
-    #: turns over 0.024 +- 0.025 elixir before the bar reaches the whole number
-    #: (118 tick-overs, three recordings), and reads one below the bar's floor on
-    #: 0.3-0.7 % of frames away from our plays, not the 15 % `elixir_offset`
-    #: allows for. The estimator's own tick-over window (`lead`) is the same range.
+    #: with `elixir_est`, the digit's timing range instead of `elixir_offset`. Measured
+    #: against the bar's fill: the digit turns over about 0.024 elixir early. The
+    #: estimator's own tick-over window (`lead`) is the same range.
     elixir_est_offset: tuple = (0.0, 0.05)
     #: a card chosen that the bar could not pay for (the estimate was high) is a
     #: tap that does nothing: the driver shows it in flight for `tapfail_ticks`.
     elixir_est_fail: bool = True
-    #: with `elixir_est`: the share of integer-digit episodes that go through the
-    #: estimator; the rest show the integer as `v1` does (`elixir_offset`), so a
-    #: policy trained here can also be run with the estimator off. Drawn from its
-    #: own generator: at 1.0 (the default) nothing else about an episode changes.
+    #: with `elixir_est`, the share of integer-digit episodes that use the estimator;
+    #: the rest show the integer digit. Drawn from its own generator, so 1.0 changes
+    #: no other draw.
     elixir_est_share: float = 1.0
 
     def enabled(self):
         return [n for n in NAMES if getattr(self, n)]
 
 
-PRESETS = {"v1": {}}        # v1 = the defaults above, everything on
+PRESETS = {"v1": {}}        # v1: the defaults above, everything on
 
 
 def load_config(spec):
-    """None / False / "" -> None (off). "v1", a JSON path, or a dict -> config."""
+    """Sim2RealConfig from "v1", a JSON path or a dict; None when off (None, False, "")."""
     if spec is None or spec is False or spec == "":
         return None
     if isinstance(spec, Sim2RealConfig):
@@ -252,8 +217,10 @@ def load_config(spec):
 
 
 def cli_spec(name, scale="", only="", off="", elixir_est=False):
-    """Command-line flags -> the env's `sim2real` value (None = off).
-    scale: "0.5" (fixed) or "0:1.5" (per-episode range)."""
+    """The env's `sim2real` value from command-line flags (None = off).
+
+    scale: "0.5" (fixed) or "0:1.5" (per-episode range).
+    """
     if not name:
         if elixir_est:
             raise SystemExit("--sim2real-elixir-est needs --sim2real <preset | JSON path>")
@@ -283,8 +250,7 @@ def cli_spec(name, scale="", only="", off="", elixir_est=False):
 
 
 def widened(scale_range, frac):
-    """The scale range at training progress `frac` in [0, 1]: the upper end
-    grows linearly from the lower end to its full value."""
+    """Scale range at training progress `frac`: the upper end grows linearly from lo to hi."""
     lo, hi = float(scale_range[0]), float(scale_range[1])
     return [lo, lo + (hi - lo) * min(1.0, max(0.0, float(frac)))]
 
@@ -326,7 +292,7 @@ _EST = []
 
 
 def _estimator_class():
-    """live_ppo/elixir_estimate.ElixirEstimator: the class the live driver runs."""
+    """live_ppo/elixir_estimate.ElixirEstimator, the class the live driver runs."""
     if not _EST:
         import importlib.util  # noqa: PLC0415
         path = os.path.join(C.REPO, "live_ppo", "elixir_estimate.py")
@@ -338,9 +304,11 @@ def _estimator_class():
 
 
 class Sim2Real:
-    """The per-env state of the layer. The env mixin below calls, per episode,
-    next_seed -> begin -> (super().reset) -> view, and per step
-    pre_step -> (super().step) -> view."""
+    """Per-env state of the layer.
+
+    The env mixin calls next_seed, begin, super().reset, view per episode and
+    pre_step, super().step, view per step.
+    """
 
     def __init__(self, cfg, seed=None):
         self.cfg = cfg
@@ -360,10 +328,8 @@ class Sim2Real:
         self.est = None                        # ElixirEstimator, with cfg.elixir_est
         self._clear()
 
-    # -- configuration ---------------------------------------------------------
     def set(self, over):
-        """Merge {field: value} into the config from the next episode on (the
-        trainer's widening schedule: {"scale_range": [lo, hi]})."""
+        """Merge {field: value} into the config from the next episode on."""
         vals = dataclasses.asdict(self.cfg)
         vals.update({k: (tuple(v) if isinstance(v, list) else v) for k, v in dict(over).items()})
         self._pending = load_config(dict(vals, preset="v1"))
@@ -373,11 +339,11 @@ class Sim2Real:
     def active(self):
         return self.scale > 0 and any(self.on.values())
 
-    # -- episode -----------------------------------------------------------------
     def next_seed(self, seed):
-        """The episode's seed: the given one (which restarts this env's stream),
-        or the next of the stream. Passed down, so every sub-generator of the
-        env restarts from it and the episode replays from it."""
+        """The episode's seed: the given one (restarting this env's stream) or the stream's next.
+
+        It is passed down, so the episode replays from it.
+        """
         if seed is None:
             return int(self._stream.integers(1, 2 ** 31 - 1))
         self._stream = np.random.default_rng([int(seed), 77011])
@@ -400,8 +366,7 @@ class Sim2Real:
                       "plays": 0, "steps": 0, "ticks": 0}
 
     def begin(self, env, seed):
-        """Draw the episode's strength and systematic parameters; set what must
-        be set before the engine resets (opponent level, detector rates)."""
+        """Draw the episode's strength and parameters; set opponent level and detector rates."""
         if self._pending is not None:
             self.cfg, self._pending = self._pending, None
         cfg = self.cfg
@@ -426,8 +391,8 @@ class Sim2Real:
         d["tower_p"] = min(0.5, s * cfg.tower_stale_p * math.exp(float(r.uniform(-ln3, ln3))))
         det = r.random(4)
         d["fail_p"] = min(1.0, s * float(r.uniform(*cfg.tapfail_p)))     # share of taps that fail
-        # ... as a two-state chain: after a failure the next tap fails with
-        # `tapfail_burst`, so the entry probability that gives that share is
+        # Two-state chain: after a failure the next tap fails with `tapfail_burst`;
+        # this entry probability gives the share above.
         d["fail_enter"] = (1.0 if d["fail_p"] >= 1.0 else
                            min(1.0, d["fail_p"] * max(0.0, 1.0 - cfg.tapfail_burst) / (1.0 - d["fail_p"])))
         d["fail_ticks"] = int(cfg.tapfail_ticks) + int(r.integers(-2, 3))
@@ -444,14 +409,14 @@ class Sim2Real:
         self.est = None
         if est_ep and d["el_floor"]:
             # The engine refills at once after a play from a full bar (the game
-            # waits 1 s: the estimator's cap_hold_s), so no wait here.
+            # waits 1 s, the estimator's cap_hold_s), so no wait here.
             self.est = _estimator_class()(**dict({"cap_hold_s": 0.0}, **(cfg.elixir_est_kw or {})))
             self.stats.update(unafford=0, est_n=0, est_sum=0.0, est_sq=0.0, est_above=0, est_below=0)
-        # -- opponent level: one above / below the level the observation shows.
+        # Opponent level: one above or below the level the observation shows.
         if getattr(env, "_s2r_levels_ok", False):
             self.lv_delta = lv_sign if (on["levels"] and lv_u < min(1.0, s * cfg.levels_p)) else 0
             env._opp_level = [11 + self.lv_delta, 1.0, 11 + self.lv_delta] if self.lv_delta else None
-        # -- the simulated detector's rates for this episode (engine binding).
+        # The simulated detector's rates for this episode.
         game = env.game
         if (on["oppdet"] or self._det_dirty) and hasattr(game, "set_opp_detection_noise"):
             if self._default_det is None:
@@ -479,7 +444,6 @@ class Sim2Real:
                 "s2r_attempts": int(st["attempts"]), "s2r_held": int(st["held"]),
                 "s2r_opp_level_delta": int(self.lv_delta)}
 
-    # -- action side ---------------------------------------------------------------
     def _blocked(self, slot, cid, t):
         if self.blank_until[slot] > t:
             return True
@@ -489,7 +453,7 @@ class Sim2Real:
         return m is not None and m[0] > t and m[1] < 0
 
     def pre_step(self, env, action, skip):
-        """-> (action, engine ticks). The same objects when nothing applies."""
+        """(action, engine ticks); the same objects when nothing applies."""
         base = int(env.decision_ticks if skip is None else skip)
         if not self.active:
             return action, (skip if skip is not None else base)
@@ -547,10 +511,8 @@ class Sim2Real:
         self.last_ticks = k
         return act, k
 
-    # -- observation side ------------------------------------------------------------
     def view(self, env, obs, reset=False):
-        """The actor's observation as the live readers would report it. Returns
-        `obs` itself when nothing changes."""
+        """The actor's observation as the live readers would report it; `obs` itself if unchanged."""
         if not self.active:
             return obs
         cfg, d, r, on, L = self.cfg, self.d, self.rng, self.on, self.L
@@ -690,17 +652,14 @@ class Sim2Real:
                 W()[a + 2:a + 4] = 0.0
         return out[0]
 
-    # -- elixir estimate (cfg.elixir_est) ------------------------------------------
     @staticmethod
     def _in_flight(env):
-        """Card ids of our plays chosen and not yet executed (the env's actuation
-        delay): what RewardEnv.inflight_obs has taken off the elixir scalar."""
+        """Card ids of our plays in the actuation delay, already taken off the elixir scalar."""
         dl = getattr(env, "_delay", None)
         return [int(e[1]) for e in dl.pending[0]] if dl is not None else []
 
     def _est_resolve(self, env, game, t):
-        """Our picks since the last view: played, still on their way, or refused.
-        One refused because the bar could not pay for it becomes a failed tap."""
+        """Resolve our picks since the last view; one the bar could not pay for becomes a failed tap."""
         if not self.est_picks:
             return
         flying, keep = self._in_flight(env), []
@@ -718,9 +677,11 @@ class Sim2Real:
         self.est_picks = keep
 
     def _est_value(self, env, digit_net, t, reset):
-        """The digit the layer would write (net of our cards in flight) -> the
-        estimator's fraction, net of the same cards. The estimator sees the
-        digit as the screen shows it: before those cards are taken off."""
+        """The estimator's fractional elixir for the digit the layer would write.
+
+        Both are net of our cards in flight; the estimator itself sees the digit before
+        those cards are taken off, as the screen shows it.
+        """
         E, d, st = self.est, self.d, self.stats
         if reset:
             E.reset()
@@ -744,10 +705,8 @@ class Sim2Real:
         return min(10.0, max(0.0, x - owed))
 
 
-# ------------------------------------------------------------------ env glue ---
 class _Mixin:
-    """reset / step around a RewardEnv subclass. Without the `sim2real` config
-    key it adds nothing (and the plain classes are what everything else uses)."""
+    """reset / step around a RewardEnv subclass; adds nothing without the `sim2real` config key."""
 
     s2r = None
     _s2r_depth = 0
@@ -760,8 +719,8 @@ class _Mixin:
         c = load_config(spec)
         if c is not None:
             self.s2r = Sim2Real(c, cfg.get("scenario_seed"))
-            # The level jitter owns RewardEnv's per-episode level: only when the
-            # env config left it alone and ghosts play at the nominal level.
+            # The level jitter takes over RewardEnv's per-episode level, only when the
+            # env config left it unset and ghosts play at the nominal level.
             self._s2r_levels_ok = (self._opp_level is None and not getattr(self, "_levels", False)
                                    and hasattr(self.game, "set_team_level"))
 
@@ -810,10 +769,11 @@ class _Mixin:
 
 
 class CleanRows:
-    """Trainer side of `publish_clean`: for every env step, the true values of
-    the layer's span in the observation the action was chosen in; `swapped`
-    puts them into a rollout's observations for the length of a `with` (the
-    frozen reference policy is evaluated inside it) and takes them out again."""
+    """Trainer side of `publish_clean`: the true span values of each step's observation.
+
+    `swapped` puts them into a rollout's observations for the length of a `with`
+    (where the frozen reference policy is evaluated) and restores them after.
+    """
 
     def __init__(self):
         self.span = clean_span()
@@ -831,7 +791,7 @@ class CleanRows:
         self.cur = self._stack(reset_infos)
 
     def record(self, infos):
-        """Once per env step, after it (info is post-step: the next row's)."""
+        """Call once after every env step (info is post-step, i.e. the next row's)."""
         self.rows.append(self.cur)
         self.cur = self._stack(infos)
 

@@ -1,16 +1,15 @@
-"""Fixed, paired full-match evaluation (the report's main simulator result).
+"""Fixed, paired full-match evaluation in the simulator.
 
-240 full simulated matches: fixtures.json holds 120 seeds (29240000-29240119), each played against two
-opponents with the same deck: the frozen imitation "clone" (checkpoints/clone_all3j_ep5.pth) and the
-scripted teacher (rungs 8-10). The opponent decks are the 19 decks real opponents used in the live
-sessions of 2026-11-29 (from the official battle log; only card lists are kept). Sampling as live:
-WHAT/WHERE temperature 0.5, forced play at 9.5 elixir.
+240 matches: fixtures.json holds 120 seeds, each played against two opponents with the same deck, the
+frozen imitation clone (checkpoints/clone_all3j_ep5.pth) and the scripted teacher at rungs 8-10. The
+opponent decks are the 19 decks real opponents used in recorded live matches (card lists only).
+Sampling matches live play: WHAT/WHERE temperature 0.5, forced play at 9.5 elixir.
 
     scripts/sim_env.sh .venv/bin/python -m evals.panel --checkpoint checkpoints/final/ep0686969.pth --out result.json
 
-Prints and writes the per-match rows and the score (wins of 240). --baseline OTHER.json adds a paired,
-deck-clustered comparison. --prepare rebuilt fixtures.json from the live sessions' recordings and
-battle log; those are private, so it cannot run from this repository."""
+Writes the per-match rows and the score (wins of 240). --baseline OTHER.json adds a paired,
+deck-clustered comparison. --prepare rebuilds fixtures.json from the live recordings and battle log,
+which are private, so it cannot run from this repository."""
 import argparse
 from datetime import datetime
 import hashlib
@@ -93,8 +92,8 @@ def mark_novel(decks):
     scanned = {str(META): len(seen)}
     for path in GHOSTS:
         store = ghost.get_store(str(path))
-        # Include all stored splits and both unmapped-form fallbacks. The novelty
-        # label is conservative relative to the active trainer's train split.
+        # All stored splits and both unmapped-form fallbacks count as seen, so the
+        # novelty label is conservative relative to the trainer's train split.
         for mode in (store.ids_exact, store.ids_sub):
             for key in candidates - seen:
                 if np.any(np.all(np.sort(mode, axis=-1) == np.asarray(key), axis=-1)):
@@ -147,7 +146,7 @@ def build_env():
     path = HERE / "build_env.py"
     module = importlib.util.module_from_spec(importlib.util.spec_from_file_location("panel_build_env", path))
     module.__spec__.loader.exec_module(module)
-    # Reuse the run's own environment builder, with the 24h argv exactly.
+    # The training run's own environment builder and argv.
     arg_file = HERE / "env_argv.txt"
     module.ARGV_FILE = str(arg_file)
     env, _, dt = module.build_env(29240000, {

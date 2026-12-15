@@ -1,26 +1,17 @@
 """The Hero ability tap: when a press may be issued, and how exactly one tap is sent.
 
-Three pieces, none of which imports the engine (tested in
-eval/test_ability_tap.py with a fake actuator and the real WdaActuator):
+  readiness()     the live counterpart of the simulator's `is_champion_ability_ready`;
+                  it is both the observation's "ready" field and the ability-head mask
+  hold_reason()   live-only reasons a wanted press waits a decision
+  worker_loop()   replaces WdaActuator._run; card placements go out unchanged, an
+                  ability item goes through tap(), which checks the button again
+                  and sends one point
+  send()          queues the ability item without blocking
+  ledger_update() ElixirLedger.update with a confirmed ability drop taken back out
 
-  readiness()    what the simulator calls `is_champion_ability_ready`, from the
-                 live reader: the observation's "ready" field and the mask on
-                 the policy's ability head are this one value
-  hold_reason()  the live-only reasons a wanted press waits a decision
-  worker_loop()  replaces WdaActuator._run. A card placement goes out exactly as
-                 the stock loop sends it (two points, one tap_sequence call); an
-                 ability item goes through tap(), which checks the button again
-                 at the moment of sending and sends ONE point
-  send()         hands the ability item to the actuator's depth-one queue
-                 without blocking
-  ledger_update() ElixirLedger.update, with a confirmed ability drop taken out
-                 of the card totals again
-
-Why the worker and not a thread of its own: the card placement is two clicks
-(card, then tile). One worker sending both kinds of item in turn is what keeps
-an ability click from falling between them.
-
-Every refusal is "not sent"; nothing here retries.
+One worker sends both kinds of item, so an ability click never falls between the two
+clicks of a card placement. Every refusal is "not sent"; nothing retries. No engine
+import; tested in eval/test_ability_tap.py.
 """
 from __future__ import annotations
 
@@ -31,12 +22,12 @@ ITEM = object()          # first element of the queue pair that means "the abili
 
 
 def readiness(*, button_ready: bool, elixir, cost, blocked: str) -> tuple[bool, str]:
-    """(ready, why not). The simulator: Champion/Hero body alive, cooldown 0,
-    uses left, elixir >= ability cost. Live: the reader sees the button in its
-    ready look on two boards in a row and the newest is recent (that covers
-    alive, cooldown, uses and the game's own elixir test), the elixir the policy
-    is shown (bar minus what is owed to taps in flight) still covers the cost,
-    and no press of ours is open or already counted as used."""
+    """(ready, why not).
+
+    The button read as ready covers alive, cooldown, uses and the game's elixir test;
+    the elixir the policy is shown (bar minus what is owed) must still cover the cost,
+    and no press of ours may be open or already counted as used.
+    """
     if not button_ready:
         return False, "the button is not read as ready"
     if blocked:
@@ -47,9 +38,11 @@ def readiness(*, button_ready: bool, elixir, cost, blocked: str) -> tuple[bool, 
 
 
 def hold_reason(*, card_this_decision: bool, plays_in_flight: int) -> str:
-    """Why a wanted press waits ("" = issue it). The simulator plays the card and
-    then the ability on the same tick; live the card goes first and the ability
-    head is drawn again on the next decision."""
+    """Why a wanted press waits ("" = issue it).
+
+    The simulator plays the card and the ability on the same tick; live, the card
+    goes first and the ability head is drawn again on the next decision.
+    """
     if card_this_decision:
         return "a card is played on this decision"
     if plays_in_flight:
@@ -73,8 +66,7 @@ def send(actuator, press, watch) -> bool:
 
 def last_check(*, press, in_battle: bool, ready_now: bool, plays_in_flight: int, safe: tuple[bool, str],
                disabled: str = "") -> str:
-    """The reasons not to send, asked on the worker thread just before the tap
-    ("" = send)."""
+    """The reason not to send, checked on the worker thread just before the tap ("" = send)."""
     if press.state != "open" or press.tapped:
         return "the press is no longer open"
     if disabled:
@@ -135,15 +127,14 @@ def worker_loop(actuator, tap_ability, hold_gap) -> None:
 
 
 def ledger_update(update, ledger, elixir, *, cost, tag, now=None, multiplier=1.0):
-    """`update` (the stock ElixirLedger.update) on `ledger`, then the ability's
-    entry taken back out.
+    """Run `update` (the stock ElixirLedger.update) on `ledger`, then take the ability's
+    entry back out.
 
-    After a tap is sent the ledger is told a play of `cost` tagged `tag`, so the
-    bar's drop is matched to the press and not booked as a card of that cost.
-    But the simulator's "elixir spent" scalar counts cards only
-    (ElixirStatsCollector::onCardPlayed), `cards` and `plays` advance the hand
-    tracker, and the placement confirmer reads the tags: the ability must leave
-    no mark on any of them, confirmed or written off."""
+    The ledger is told of the press as a play tagged `tag`, so the bar's drop is matched
+    to it. The simulator's "elixir spent" scalar counts cards only, and `cards`, `plays`
+    and the tags feed the hand tracker and placement confirmer, so the ability must
+    leave no mark on any of them.
+    """
     n_ok, n_no = len(ledger.confirmed_tags), len(ledger.rejected_tags)
     out = update(ledger, elixir, now=now, multiplier=multiplier)
     gone = sum(1 for t in ledger.rejected_tags[n_no:] if t == tag)

@@ -6,8 +6,7 @@
 One label per deck, by its main win condition. A deck with several win conditions takes the first
 matching rule in ORDER (siege before air before beatdown ...), e.g. Giant + Graveyard = beatdown,
 Lava Hound + Miner = air, Hog Rider + Goblin Barrel = Hog, Miner + Goblin Barrel = bait.
-Minion Giant (new 2026-09, flying building-targeter, 8 % of the ladder pool of 2026-11-18) gets its own
-row, because training had none of it until 2026-11-23 and it is answered unlike Balloon or Lava.
+Minion Giant (a flying building-targeter) gets its own row because it is answered unlike Balloon or Lava.
 
 Flags: a defensive building (shoots or spawns: Cannon, Tesla, Inferno Tower, Bomb Tower, Goblin Cage,
 Tombstone, Goblin Hut, Barbarian Hut, Furnace; not X-Bow / Mortar / Drill / Collector), and a big spell

@@ -1,31 +1,19 @@
-"""The env side of the ppo_league26 self-play league (training/league.py).
+"""Self-play league environment: `RewardEnv` with a per-episode opponent kind.
 
-`LeagueEnv` is `RewardEnv` (same reward, same real-deck teacher sampler) plus a
-per-episode OPPONENT KIND, drawn at every reset from its own seeded rng:
+Each reset draws one kind from a seeded rng:
+  teacher   the real-deck-pool UtilityTeacher, optionally at a rung drawn from [lo, hi]
+  mirror    team 1 is the current policy (both seats train)
+  snapshot  team 1 is a frozen snapshot of the policy
 
-  teacher   the existing real-deck-pool UtilityTeacher, exactly as in ppo_bc26,
-            optionally at a rung drawn from [lo, hi] instead of the curriculum's
-  mirror    team 1 is the CURRENT policy (the trainer runs it, both seats train)
-  snapshot  team 1 is a frozen snapshot of our own policy (the trainer picks it)
+The env runs in an AsyncVectorEnv worker and cannot run the networks, so for the
+neural kinds the trainer passes team 1's action in the action key "opp" =
+[card slot, x, y, ability slot 1, ability slot 2], in team 1's own frame (the
+engine mirrors it back). Team 1 then plays our deck (CLASH_DECK). `info` carries
+obs1, r1, team 1's ability readiness and team 0's played card.
 
-For the two neural kinds the env cannot run a network itself (it lives in an
-AsyncVectorEnv worker, the nets live on the trainer's GPU), so the trainer
-computes team 1's action and passes it in the extra action key "opp" =
-[card slot, x, y, ability slot 1, ability slot 2], in TEAM 1's OWN FRAME, as the
-teacher's does: `step_self_play` mirrors it back. The engine's teacher path is
-reused verbatim by swapping `self.teacher` for a stub that returns that action.
-Team 1 plays OUR deck (CLASH_DECK) in neural episodes: the networks were trained
-on it and the observation's hand is their own.
-
-What the trainer needs for team 1 is published in `info` (reset and step):
-obs1 (team 1's mirrored observation), r1 (team 1's reward), readiness of team
-1's Champion/Hero abilities, and team 0's played card (the next-card aux label
-seen from seat 1).
-
-Seat-1 reward, same definition seen from the other side:
-    r1 = -outcome + F_tower(obs1) - c_leak * leak(obs1) + r_king_seat1
-Outcome, tower PBRS (k = 0, so Phi1 = -Phi0 exactly) and the King term are
-zero-sum; the elixir-leak penalty is each seat's own cost, as in ppo_bc26.
+Seat-1 reward: r1 = -outcome + F_tower(obs1) - c_leak * leak(obs1) + r_king_seat1.
+Outcome, tower PBRS (k = 0, so Phi1 = -Phi0) and the King term are zero-sum; the
+elixir-leak penalty is each seat's own.
 """
 import random
 
@@ -42,10 +30,10 @@ OPP_DIM = 5
 
 
 class _StubTeacher:
-    """Plays whatever the trainer put in `action`; the teacher interface the
-    engine's MicroRoyaleEnv calls (set_deck/set_stage/reset/act/ability_flags).
-    `delayable`: with act_delay on, RewardEnv routes its card plays through the
-    same ActuationDelay as ours (a network seat has the same touch latency)."""
+    """Teacher interface that plays whatever the trainer put in `action`.
+
+    `delayable`: with act_delay on, its plays go through the same ActuationDelay as ours.
+    """
 
     delayable = True
 
@@ -100,14 +88,12 @@ class LeagueEnv(RewardEnv):
         sp["opp"] = spaces.Box(low=0.0, high=64.0, shape=(OPP_DIM,), dtype=np.float32)
         self.action_space = spaces.Dict(sp)
 
-    # -- curriculum hook ------------------------------------------------------
     def set_teacher_stage(self, stage):
         self._curr_rung = int(stage)
         if self._kind == TEACHER and self._on_curriculum:
             self._real_teacher.set_stage(int(stage))
             self._ep_rung = int(stage)
 
-    # -- episode ----------------------------------------------------------------
     def reset(self, seed=None, options=None):
         if seed is not None:
             self._kind_rng.seed(int(seed) + 31337)
@@ -220,18 +206,13 @@ def make_league_env(seed, spec, pool, p_freq, mix, rung_bias, act_delay=None, op
     return _init
 
 
-# ---------------------------------------------------------------------------
-# One batched policy step for a seat-1 network (trainer and h2h share it).
-# ---------------------------------------------------------------------------
 def policy_step(net, obs_t, hc, ready, temp=1.0):
-    """Sample one joint action, exactly as base_trainer.collect_rollout does.
+    """Sample one batched joint action for a seat-1 network, as collect_rollout does.
 
-    temp != 1 (eval / h2h only) samples card and cell at that temperature
-    (0 = argmax); logprob stays the T=1 one.
-
+    temp != 1 samples card and cell at that temperature (0 = argmax); logprob stays the T=1 one.
     obs_t (B, D) on the net's device, hc = (h, c) (B, H), ready (B, k) bool.
-    Returns a dict of tensors: card, cell, x, y, ab (B, k), logprob, value,
-    card_mask, h, c. Call under torch.no_grad().
+    Returns a dict of tensors (card, cell, x, y, ab, logprob, value, card_mask, h, c, ready).
+    Call under torch.no_grad().
     """
     import torch
     from torch.distributions import Categorical

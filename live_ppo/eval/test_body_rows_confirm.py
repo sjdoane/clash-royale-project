@@ -1,7 +1,4 @@
-"""Tests for body_rows.ProxyConfirm / --body-rows on-confirmed (2026-11-27).
-
-    .venv/bin/python -m pytest -q live_ppo/eval/test_body_rows_confirm.py
-"""
+"""Tests for body_rows.ProxyConfirm and the driver's --body-rows on-confirmed default."""
 import re
 import sys
 from pathlib import Path
@@ -69,7 +66,7 @@ def test_other_classes_never_dropped_and_reset():
 
 
 def test_the_165545_false_positive_is_dropped():
-    """20261124-165545 m1 f1333: one elixir-golem-mid box (0.52) at (1, 8), none before."""
+    """A single unconfirmed elixir-golem-mid box next to a swarm is dropped."""
     g = B.ProxyConfirm()
     for k in range(3):
         g.drop([box("lava-pup", 1, 9), box("barbarian", 1, 9)], k * DT)
@@ -77,7 +74,7 @@ def test_the_165545_false_positive_is_dropped():
 
 
 def test_driver_defaults_on_confirmed_and_keeps_the_reverts():
-    """Coordinator ruling 2026-11-27: on-confirmed and all five play rules are the defaults."""
+    """The driver defaults to on-confirmed and all five opponent play rules."""
     src = (REPO / "live_ppo" / "driver.py").read_text()
     m = re.search(r'"--body-rows", choices=\(([^)]*)\), default="([\w-]+)"', src)
     assert m and m.group(2) == "on-confirmed"

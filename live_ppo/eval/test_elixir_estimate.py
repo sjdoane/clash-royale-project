@@ -1,11 +1,8 @@
-"""live_ppo/elixir_estimate.py: the fraction of the elixir bar from its integer reading.
+"""Tests for live_ppo/elixir_estimate.py: the fractional elixir estimate from the integer reading.
 
-    .venv/bin/python -m pytest -q live_ppo/eval/test_elixir_estimate.py
-
-A small model of the bar stands in for the game: it regenerates at the engine's
-rate, plays take whole elixir off, and the reading is its floor (ticking over
-`lead` early), optionally wrong for a few frames. The recorded-session numbers
-come from eval/elixir_estimate_replay.py, not from here.
+A small bar model stands in for the game: it regenerates at the engine's rate, plays
+take whole elixir off, and the reading is its floor (ticking over `lead` early),
+optionally wrong for a few frames.
 """
 import math
 import sys
@@ -24,7 +21,7 @@ STEP_DT = 0.55         # one decision
 
 
 class Bar:
-    """The true bar. play(cost) at the current time; wait `cap_hold` after a play from 10."""
+    """The true bar; regeneration pauses `cap_hold` s after a play from a full bar."""
 
     def __init__(self, e=5.0, cap_hold=0.0, lead=0.03):
         self.e, self.t, self.cap_hold, self.lead = float(e), 0.0, cap_hold, lead
@@ -47,7 +44,8 @@ class Bar:
 
 
 def follow(bar, est, seconds, dt=FPS_DT, mult=1.0, events=None, misread=None):
-    """Advance bar and estimator together -> [(t, truth, digit, estimate)].
+    """Advance bar and estimator together; return [(t, truth, digit, estimate)].
+
     events: {step index: cost}, misread: {step index: digit shown instead}."""
     out = []
     for i in range(int(round(seconds / dt))):
@@ -65,7 +63,7 @@ def err(rows):
 
 
 def test_rate_is_the_engines():
-    # build/gen2_c/engine/include/core/GameManager.h: ELIXIR_REGEN_RATE = 1/28 per tick, 10 ticks a second
+    # engine GameManager.h: ELIXIR_REGEN_RATE = 1/28 per tick, 10 ticks a second
     assert EE.RATE_1X == pytest.approx(10.0 / 28.0)
     assert [EE.multiplier(s) for s in (0, 119.9, 120, 239.9, 240, 300)] == [1, 1, 2, 2, 3, 3]
 
@@ -133,8 +131,8 @@ def test_a_short_misread_with_no_play_is_not_believed():
         bar, est = Bar(4.4), ElixirEstimator()
         rows = follow(bar, est, 10.0, misread={60: shown, 61: shown})
         assert rows[59][2] == rows[62][2] == 6
-        assert shown <= rows[60][3] <= shown + 0.99      # shown: the estimate stays in the reading's cell ...
-        assert np.abs(err(rows[62:])).max() < 0.08, shown    # ... and comes back with its fraction
+        assert shown <= rows[60][3] <= shown + 0.99      # the estimate stays in the reading's cell
+        assert np.abs(err(rows[62:])).max() < 0.08, shown    # and recovers its fraction
 
 
 def test_decision_cadence():
@@ -142,12 +140,10 @@ def test_decision_cadence():
         bar, est = Bar(1.4), ElixirEstimator()
         rows = follow(bar, est, 20.0, dt=STEP_DT, mult=mult, events={10: 2, 22: 3})
         e = err(rows[6:])
-        # one decision of regeneration is the most a tick-over can be mislaid by ...
+        # a tick-over can be misplaced by at most one decision of regeneration,
         assert e.max() < tol and np.abs(e).mean() < tol / 2, (mult, e.max())
-        # ... except right after a play that straddled a tick-over: two whole
-        # numbers fit, the lower is taken (an estimate one too low is put right
-        # by the next tick-over, a fraction of a second later; one too high
-        # would sit under the next whole number for most of an elixir)
+        # except right after a play that straddled a tick-over: two whole numbers fit
+        # and the lower is taken, since the next tick-over corrects a low estimate quickly
         assert e.min() > -1.0 and (e < -tol).sum() <= 2, (mult, e.min(), (e < -tol).sum())
 
 
@@ -201,7 +197,6 @@ def test_reset_with_a_known_start():
     assert est.update(1.4, digit=5) == pytest.approx(5.5, abs=0.02)
 
 
-# ---------------------------------------------------------------- bar_fill ---
 def _frame(elixir):
     """A 549x976 frame with the bar painted as the game draws it: whole cells
     solid, the cell being filled dim up to the fraction, the rest empty."""

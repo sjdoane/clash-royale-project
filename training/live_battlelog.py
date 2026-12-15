@@ -1,17 +1,14 @@
 """The official battle log of the recorded live matches: the opponent's true deck, crowns and final towers.
 
     CR_PLAYER_TAG=... .venv/bin/python -I training/live_battlelog.py --pull   # token: ~/.config/cr_api/token
-    battles(), match_battle(end_time)                            # used by training/live_ghost_build.py
 
-The log is rolling (the API returns the last 30 or so battles), so it is pulled after every live session and
-every pull is kept: data/live_battlelog/battlelog_<UTC>.json. battles() merges all pulls by battle time.
-The files hold other players' names and tags: they stay local (data/ is not committed) and are read as data
-only (python -I for anything that parses them outside this module).
+The API returns only the last 30 or so battles, so every pull is kept as
+data/live_battlelog/battlelog_<UTC>.json and battles() merges them by battle time. The files hold other
+players' names and tags: they stay local and are read as data only.
 
-A recorded match is matched by time: `battleTime` is the end of the battle, within 15 s of the last in-game
-frame of the recording (raw/frames.jsonl `t_unix`; the arena stays on screen for a while after a King Tower
-falls, and is cut short when the app is left). Matches end at least 48 s apart (2026-11-23, 21 matches). Cards: `evolutionLevel` 1 = Evolution, 2 = Hero, given only for the card in
-a slot where the form is active (our own deck reads Skeletons 1, Musketeer 2, Cannon 1).
+A recording is matched by time: `battleTime` is the end of the battle and lies close to the recording's last
+in-game frame (raw/frames.jsonl `t_unix`). Cards: `evolutionLevel` 1 = Evolution, 2 = Hero, given only for a
+card in a slot where the form is active.
 """
 import datetime
 import glob
