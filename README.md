@@ -9,10 +9,10 @@ tapping through macOS iPhone Mirroring. This is the code behind our AME 505 fina
 
 ## Results
 
-| Evaluation | Final policy | Imitation baseline |
+| Evaluation | PPO policy | Imitation baseline |
 |---|---|---|
 | Simulator panel, 240 fixed games | 162 wins (67.5%) | 66 wins (27.5%) |
-| Live iPhone games in the report | 8 wins of 30 | |
+| Live iPhone games, 30 selected matches | 8 wins (26.7%), several checkpoints | – |
 
 The panel is 120 seeds, each played against a frozen imitation opponent and against the
 engine's scripted teacher, with the 19 decks our live opponents used (`evals/panel/`). The seed
