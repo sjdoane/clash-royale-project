@@ -61,9 +61,9 @@ projected affordability, imitation label fixes). Every simulator command below r
 
 **Step 2** prints the score and writes every game (outcome, crowns, tower HP, cards played) to
 `result.json`. From a fresh clone the final checkpoint wins **162 of 240** (clone opponent 100 of 120,
-scripted teacher 62 of 120) and the imitation policy **66 of 240**. The report gives 160 for the final
-checkpoint, the evaluation stored during training: 231 of its 240 games are identical to this run, and
-the 9 that differ (games 12, 24, ..., 108) also differ when the panel is replayed on the training Mac. The panel's 120 seeds
+scripted teacher 62 of 120) and the imitation policy **66 of 240**. These are the numbers in
+the report. The evaluation stored during training gave 160 for the final checkpoint: 231 of its 240 games are identical
+to this run, and the 9 that differ (games 12, 24, ..., 108) also differ when the panel is replayed on the training Mac. The panel's 120 seeds
 (29240000-29240119) fix the games and the policy's action sampling; each seed is played against the
 frozen imitation "clone" and against the scripted teacher, with the 19 decks real opponents used in
 our live games (`evals/panel/fixtures.json`, card lists only). `--n 24` runs the first 24 games as a
@@ -142,6 +142,7 @@ win rates incomparable; new behaviour goes behind a default-off `CR_P0088` switc
 Training data comes from the IL_Replay dataset on Hugging Face, which has no
 licence. It is not in this repository or the assets release.
 `scripts/build_data.sh` downloads it and rebuilds everything derived from it
-on your machine. Keep it private. Our recordings of live matches are not
-shipped either, because they contain other players. The meta-deck list comes
+on your machine. Keep it private. Our raw recordings of live matches are not
+shipped either, because they contain other players. Videos of the 30 live games in the report, with player names
+masked, are in the [`live-games` release](https://github.com/sjdoane/clash-royale-project/releases/tag/live-games). The meta-deck list comes
 from the official Clash Royale API.
