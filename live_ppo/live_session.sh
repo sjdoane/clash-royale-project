@@ -4,7 +4,7 @@
 # flags including --tap-mode drag. Training's act delay (14-17 ticks) assumes both.
 #
 #   live_ppo/live_session.sh            # dry run (no taps)
-#   live_ppo/live_session.sh --act      # real taps, after play_live's typed confirmation
+#   live_ppo/live_session.sh --act      # real taps
 #
 # Extra arguments go to play_live.py after the defaults, so they win
 # (e.g. --checkpoint runs/g2_ppo_s2r/snapshots/ep0330000.pth, --seconds 600).
@@ -118,7 +118,7 @@ record_session() {   # session.json in each run dir this session created: settin
     done
 }
 
-echo "live_session: checkpoint $CKPT (newest snapshot; pass --checkpoint to choose another)"
+echo "live_session: checkpoint $EFF"
 echo "live_session: engine $LIVE_ENGINE, CR_P0088=${CR_P0088-(unset)} for $EFF"
 echo "live_session:   ($PICK_DESC)"
 
@@ -127,7 +127,7 @@ echo "live_session:   ($PICK_DESC)"
 # Since 2026-11-27 only for a checkpoint without a launch.txt; others take theirs (engine pick above).
 CR_ENGINE="$LIVE_ENGINE" "$ROOT/.venv/bin/python" "$ROOT/play_live.py" \
     --checkpoint "$CKPT" --seconds 3600 \
-    --driver-flags="--loop-timestamps --ability tap --dump-obs --leak-floor 9.5 --elixir-est digit --tap-mode drag" \
+    --driver-flags="--loop-timestamps --ability tap --dump-obs --leak-floor 9.5 --elixir-est digit --tap-mode drag --pending-spend" \
     "$@"
 rc=$?
 echo "live_session: play_live.py exited with $rc"

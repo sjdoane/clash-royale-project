@@ -11,7 +11,7 @@ import json
 import sys
 from pathlib import Path
 
-REPO = Path("/Users/samueldoane/cr-robot")
+REPO = Path(str(__import__("pathlib").Path(__file__).resolve().parents[3]))
 SHADOW = REPO / "runs" / "det_live" / "reread_shadow"
 sys.path.insert(0, str(REPO / "live_ppo"))
 import reread as RR  # noqa: E402

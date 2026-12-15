@@ -496,11 +496,14 @@ class OppSpellDetector:
         prev = self._last_cast.get(card)
         self._last_cast[card] = max(t_last, prev or t_last)
         pxy = self._cast_xy.get(card)
-        if (prev is not None and t_first - prev <= self.REFRACT_S
+        # prev can exist without an emitted cast: a folded/merged track of this card
+        # refreshes _last_cast (update loop) but never sets _cast_t0/_cast_play.
+        emitted = card in self._cast_t0 and card in self._cast_play
+        if (prev is not None and emitted and t_first - prev <= self.REFRACT_S
                 and t_first - self._cast_t0[card] <= _life_s(card) + self.LIFE_SLACK_S
                 and np.hypot(xy[0] - pxy[0], xy[1] - pxy[1]) <= self.SAME_CAST_TILES):
             return None                                        # same cast, seen again
-        if (self.evidence and prev is not None and cls in self.FLYING
+        if (self.evidence and prev is not None and emitted and cls in self.FLYING
                 and -self.REFRACT_S <= t_first - prev <= self.FLIGHT_S):
             # the same throw: what is seen later is where it landed
             if t_first >= self._cast_t0[card]:

@@ -1,0 +1,414 @@
+diff -ruN a/include/core/AreaDamageOnDeath.h b/include/core/AreaDamageOnDeath.h
+--- a/include/core/AreaDamageOnDeath.h	2026-11-25 01:48:34
++++ b/include/core/AreaDamageOnDeath.h	2026-11-28 16:22:15
+@@ -27,7 +27,9 @@
+     void apply(Board& board, const Vector2D& position, int team) const override {
+         for (const auto& entity : board.getEntities()) {
+             if (entity->team == team || !entity->isAlive() || !entity->takesAreaDamage()) continue;
+-            if (position.distanceTo(entity->position) > radius) continue;
++            // Patch 0093 (CR_P0088=areasize): to the body's surface.
++            const float reach = radius + (P0088::areaSize() ? CombatEntity::effectiveRadiusOf(*entity) : 0.0f);
++            if (position.distanceTo(entity->position) > reach) continue;
+             entity->takeDamage(damage);
+             if (onHit) {
+                 if (auto combatTarget = std::dynamic_pointer_cast<CombatEntity>(entity)) {
+diff -ruN a/include/core/ArenaLayout.h b/include/core/ArenaLayout.h
+--- a/include/core/ArenaLayout.h	2026-11-25 01:48:34
++++ b/include/core/ArenaLayout.h	2026-11-28 17:56:07
+@@ -48,6 +48,16 @@
+              - (b < 0.0f ? 0.0f : (b > 1.0f ? 1.0f : b));
+ }
+ 
++// Patch 0093: the inverse of realRow (engine y of a real row), piecewise
++// linear through the same rows. Only patch-0093 switches call it.
++constexpr float engineRowOfReal(float r) {
++    if (r <= 13.0f) return r;
++    if (r <= 14.0f) return 13.0f + (r - 13.0f) * 2.0f;
++    if (r <= 17.0f) return r + 1.0f;
++    if (r <= 18.0f) return 18.0f + (r - 17.0f) * 2.0f;
++    return r + 2.0f;
++}
++
+ // Which lane a position belongs to: the nearest bridge, the same rule
+ // Board::getNextWaypoint uses, so a unit's lane objective and its crossing
+ // always agree. Evaluated per call, so nothing extra is carried through a
+diff -ruN a/include/core/CardFactories.h b/include/core/CardFactories.h
+--- a/include/core/CardFactories.h	2026-11-27 13:17:26
++++ b/include/core/CardFactories.h	2026-11-28 17:56:43
+@@ -211,6 +211,27 @@
+     std::vector<Vector2D> offsets = stats.spawnEffectOffsets;
+     if (offsets.empty()) offsets.push_back(Vector2D{ 0.0f, 0.0f });
+     const float forward = (team == 0) ? 1.0f : -1.0f;
++    // Patch 0093 (CR_P0088=evobarrage): the evolved Cannon's barrage (E03,
++    // E44): one volley 13 ticks after the Cannon, on an arena-centred layout
++    // (4 shells 3 rows ahead, 5 shells 9 rows ahead); a unit is hit once.
++    if (P0088::evoBarrage() && stats.name == "Cannon" && offsets.size() == 9) {
++        static const float NEAR_X[4] = { 1.1f, 6.0f, 10.9f, 15.9f };
++        static const float FAR_X[5] = { 0.6f, 4.6f, 8.5f, 12.4f, 16.4f };
++        std::vector<Vector2D> centres;
++        const float hmax = static_cast<float>(ArenaLayout::HEIGHT - 1);
++        for (float cx : NEAR_X) centres.push_back(Vector2D{ cx, std::clamp(y + forward * 3.0f, 0.0f, hmax) });
++        for (float cx : FAR_X) centres.push_back(Vector2D{ cx, std::clamp(y + forward * 9.0f, 0.0f, hmax) });
++        auto effect = std::make_shared<AreaSpell>(
++            board.allocateId(), centres[0].x, centres[0].y, team, stats.spawnEffectRadius, stats.spawnEffectDamage,
++            P0088::EVO_BARRAGE_DELAY_TICKS, stats.symbol, stats.spawnEffectOnHit, false, 1, 0, false, 1.0f, 0,
++            stats.spawnEffectKnockback);
++        effect->name = stats.name;
++        effect->cardId = stats.id;
++        effect->crownTowerDamage = stats.spawnEffectCrownTowerDamage;
++        effect->volleyCentres = centres;
++        board.addEntity(effect);
++        return;
++    }
+     for (const auto& o : offsets) {
+         const float ex = std::clamp(x + o.x, 0.0f, static_cast<float>(ArenaLayout::WIDTH - 1));
+         const float ey = std::clamp(y + forward * o.y, 0.0f, static_cast<float>(ArenaLayout::HEIGHT - 1));
+diff -ruN a/include/core/CardRegistry.h b/include/core/CardRegistry.h
+--- a/include/core/CardRegistry.h	2026-11-27 13:46:03
++++ b/include/core/CardRegistry.h	2026-11-28 17:57:29
+@@ -724,7 +724,10 @@
+         // bomb drops only if shot down before bombing; here it always does.
+         add(troop(45, "Balloon", 5.0f, Archetype::MeleeBuildingTargeter, 1676, SPEED_MEDIUM, 0.1f, 640, 20, 'a')
+             .withFlying()
+-            .withDeathEffect(std::make_shared<AreaDamageOnDeath>(1.5f, 240)).withSightRange(7.7f));
++            // Patch 0093 (CR_P0088=balloonfuse): the bomb lands 3.0 s after the death (E24, E25).
++            .withDeathEffect(P0088::balloonFuse()
++                ? std::shared_ptr<IDeathEffect>(std::make_shared<DelayedAreaDamageOnDeath>(1.5f, 240, P0088::BALLOON_FUSE_TICKS, 0.0f, 45, "Balloon Bomb"))
++                : std::shared_ptr<IDeathEffect>(std::make_shared<AreaDamageOnDeath>(1.5f, 240))).withSightRange(7.7f));
+ 
+         // === Ranged building targeter ===
+         add(troop(18, "Royal Giant", 6.0f, Archetype::RangedBuildingTargeter, 3164, SPEED_SLOW, 5.0f, 307, 18, 'Y').withSightRange(7.5f));
+@@ -1167,7 +1170,7 @@
+         // ground is not modelled.
+         add(spell(105, "Vines", 3.0f, 2.5f, 153, 8, '+').withRepeats(2, 10) /* audit 0003: wiki Vines, level 11: 153 x2 over 2 s */
+             .withSpellTopHpTargets(3).withCrownTowerDamage(39) /* audit 0003: wiki Vines, level 11 */);
+-        add(spell(106, "Tornado", 3.0f, 5.5f, 84, 8, '_')
++        add(spell(106, "Tornado", 3.0f, 5.5f, 84, P0088::tornadoNow() ? P0088::TORNADO_DELAY_TICKS_0093 : 8 /* patch 0093 tornadonow */, '_')
+             .withKnockback(-1.5f).withCrownTowerDamage(29) /* audit 0003: wiki Tornado, level 11 */); // negative: pulls toward the centre
+         // Freeze: the source's damage field is treated as vestigial; the card
+         // is a 4 s full stun and no damage.
+@@ -1910,7 +1913,7 @@
+             // 204 landing damage. The landing radius is not on the wiki (2.0
+             // assumed); she does not pause during the delay here.
+             .withHeroAbility(3.0f, 0, std::make_shared<SpawnOnAbility>(heroMusketeerTurretStats(),
+-                3.0f, 10, 204, 2.0f), 1));
++                3.0f, P0088::turretThrow() ? P0088::TURRET_THROW_TICKS_0093 : 10 /* patch 0093 turretthrow */, 204, 2.0f), 1));
+ 
+         // Hero Goblins (base: id 4). "Banner Brigade" (1 elixir, one use,
+         // within 7 s of the last goblin dying): a fresh squad at the death
+@@ -2012,7 +2015,10 @@
+         // radius 1.5 and a 0.5 s fall are assumed.
+         add(troop(181, "Hero Balloon", 5.0f, Archetype::MeleeBuildingTargeter, 1676, SPEED_MEDIUM, 0.1f, 640, 20, 'a')
+             .withFlying()
+-            .withDeathEffect(std::make_shared<AreaDamageOnDeath>(1.5f, 240)).withSightRange(7.7f)
++            // Patch 0093 (CR_P0088=balloonfuse): the bomb lands 3.0 s after the death (E24, E25).
++            .withDeathEffect(P0088::balloonFuse()
++                ? std::shared_ptr<IDeathEffect>(std::make_shared<DelayedAreaDamageOnDeath>(1.5f, 240, P0088::BALLOON_FUSE_TICKS, 0.0f, 181, "Balloon Bomb"))
++                : std::shared_ptr<IDeathEffect>(std::make_shared<AreaDamageOnDeath>(1.5f, 240))).withSightRange(7.7f)
+             .withHeroAbility(2.0f, 0, std::make_shared<HeroBalloonCadetEffect>(heroBalloonSkeletrooperStats(),
+                 6.5f, 1.5f, 263, 27.0f / 263.0f, 5), 1));
+ 
+diff -ruN a/include/core/P0088.h b/include/core/P0088.h
+--- a/include/core/P0088.h	2026-11-27 13:26:19
++++ b/include/core/P0088.h	2026-11-28 16:22:02
+@@ -270,6 +270,66 @@
+ constexpr int SKB_EVO_DEATH_DAMAGE = 192;
+ constexpr float SKB_KNOCKBACK = 1.0f;
+ 
++// Patch 0093 (exact names only, default off; "all" does not enable them).
++// Gaps between the engine and 46 live windows replayed exactly
++// (runs/exact_1128/REPORT.md, runs/sim_0093/REPORT.md).
++//   logreal     The Log (card 33) rolls in REAL rows (ArenaLayout::realRow):
++//               its 1.2-deep body is centred on the cast point (the leading
++//               edge starts 0.6 ahead), the centre travels 10.1 real rows at
++//               0.41 real rows a tick (2.47 s), and every distance along the
++//               roll is in real rows. Off: 10.1 engine rows from the leading
++//               edge at 0.34, so a Log cast at the bridge stops short of the
++//               Princess Tower it really chips for 35 (10 of 10 live casts).
++//   areasize    a death blast (AreaDamageOnDeath: Ice Golem, Golem, Balloon
++//               off balloonfuse, ...) and a unit's splash
++//               (CombatEntity::applySplashDamage) reach a body whose surface
++//               is inside the radius (radius + effectiveRadiusOf), as
++//               AreaSpell already does. Off: centre to centre, so an Ice
++//               Golem dying at a Princess Tower (2.6-2.9 from its centre)
++//               missed it and Sparky's 1.8 splash never reached a King.
++//   balloonfuse the Balloon's death bomb (card 45 and Hero Balloon 181) lands
++//               3.0 s after the death (DelayedAreaDamageOnDeath, fuse 29), 240
++//               in 1.5 (+ the target's body). Live: E24, E25.
++//   jumpbridge  a river jumper (Hog Rider, Prince, Ram...) on the bridge deck
++//               (Board::isOnBridge) is not mid-jump under the jump switch, so
++//               ground spells and ground splash reach it there (E14: a Log
++//               passed under a Prince crossing on the bridge).
++//   evobarrage  the evolved Cannon's barrage (card 129) lands 13 ticks after
++//               the Cannon (live 1.3 s), on an arena-centred layout (4 shells
++//               3 tiles ahead at x 1.1 / 6.0 / 10.9 / 15.9, 5 shells 9 tiles
++//               ahead at x 0.6 / 4.6 / 8.5 / 12.4 / 16.4), and is one volley:
++//               a unit inside several shells is hit once (261, 76 on a Crown
++//               Tower). Off: 9 shells on the spawn tick centred on the Cannon,
++//               each hitting separately (783 on one Hog, live 261).
++//   princessfirst a Princess Tower's first hit after acquiring comes 4 ticks
++//               after (CrownTower::PRINCESS_FIRST_HIT_TICKS 8 off); live first
++//               arrows were +0.65 s late [0.33, 0.80] over 7 windows.
++//   towerreach  a Crown Tower measures its targets in real rows
++//               (ArenaLayout::realRow): acquisition, range and sight. Off: in
++//               engine rows, so it reaches one row less across the river
++//               (E41: real first arrow at y 18.0, sim 19.7).
++//   tornadonow  the Tornado (card 106) starts its drag 1 tick after the cast
++//               (spell delay 8 off): live drags start 0.7-0.8 s sooner (E25,
++//               E37, E45).
++//   turretthrow the Hero Musketeer's Trusty Turret appears 3 ticks after the
++//               ability (10 off): live 0.7 s sooner (E41, E42).
++inline bool logReal() { static const bool b = onExact("logreal"); return b; }
++inline bool areaSize() { static const bool b = onExact("areasize"); return b; }
++inline bool balloonFuse() { static const bool b = onExact("balloonfuse"); return b; }
++inline bool jumpBridge() { static const bool b = onExact("jumpbridge"); return b; }
++inline bool evoBarrage() { static const bool b = onExact("evobarrage"); return b; }
++inline bool princessFirst() { static const bool b = onExact("princessfirst"); return b; }
++inline bool towerReach() { static const bool b = onExact("towerreach"); return b; }
++inline bool tornadoNow() { static const bool b = onExact("tornadonow"); return b; }
++inline bool turretThrow() { static const bool b = onExact("turretthrow"); return b; }
++constexpr float LOG_REAL_SPEED = 0.41f;       // real rows a tick (E20, E36, E40: 10.1 rows in 2.47 s)
++constexpr float LOG_REAL_HALF_DEPTH = 0.6f;   // half the 1.2 body: the centre starts on the cast point
++constexpr int BALLOON_FUSE_TICKS = 29;        // lands 30 ticks after the death
++constexpr int EVO_BARRAGE_DELAY_TICKS = 13;
++constexpr int PRINCESS_FIRST_HIT_TICKS_0093 = 4;
++constexpr int TORNADO_DELAY_TICKS_0093 = 1;
++constexpr int TURRET_THROW_TICKS_0093 = 3;
++
+ // Tornado (royalesim area_effect_objects Tornado, status ATTRACT_LAW
+ // base_speed): life 1050 ms, every tick a victim in the radius takes an extra
+ // step of attract_percentage 360 % of its own base speed toward the centre.
+diff -ruN a/include/core/TowerTroops.h b/include/core/TowerTroops.h
+--- a/include/core/TowerTroops.h	2026-11-25 01:48:34
++++ b/include/core/TowerTroops.h	2026-11-28 16:22:38
+@@ -1,4 +1,5 @@
+ #pragma once
++#include "P0088.h"
+ #include "CardStats.h"
+ #include <memory>
+ 
+@@ -78,7 +79,7 @@
+             // Princess Tower's numbers plus its first-hit time.
+             stats.hp = CrownTower::PRINCESS_HP; stats.attackRange = 7.5f;
+             stats.damage = CrownTower::PRINCESS_DAMAGE; stats.attackCooldown = CrownTower::PRINCESS_COOLDOWN_TICKS;
+-            stats.withLoadTicks(CrownTower::PRINCESS_FIRST_HIT_TICKS);
++            stats.withLoadTicks(P0088::princessFirst() ? P0088::PRINCESS_FIRST_HIT_TICKS_0093 : CrownTower::PRINCESS_FIRST_HIT_TICKS);   // patch 0093 princessfirst
+             stats.towerProjectileTilesPerTick = CrownTower::PRINCESS_ARROW_TILES_PER_TICK;
+             break;
+         case TowerTroopType::Cannoneer:
+@@ -103,7 +104,7 @@
+         default:
+             stats.hp = CrownTower::PRINCESS_HP; stats.attackRange = 7.5f;
+             stats.damage = CrownTower::PRINCESS_DAMAGE; stats.attackCooldown = CrownTower::PRINCESS_COOLDOWN_TICKS;
+-            stats.withLoadTicks(CrownTower::PRINCESS_FIRST_HIT_TICKS);
++            stats.withLoadTicks(P0088::princessFirst() ? P0088::PRINCESS_FIRST_HIT_TICKS_0093 : CrownTower::PRINCESS_FIRST_HIT_TICKS);   // patch 0093 princessfirst
+             stats.towerProjectileTilesPerTick = CrownTower::PRINCESS_ARROW_TILES_PER_TICK;
+             break;
+     }
+diff -ruN a/include/entities/AreaSpell.h b/include/entities/AreaSpell.h
+--- a/include/entities/AreaSpell.h	2026-11-27 13:33:37
++++ b/include/entities/AreaSpell.h	2026-11-28 17:56:43
+@@ -165,6 +165,20 @@
+     int rollDirY = 0;         // +1 for team 0, -1 for team 1
+     Vector2D rollOrigin{0.0f, 0.0f};
+     std::vector<int> sweptIds;
++    // Patch 0093 (CR_P0088=evobarrage): one volley of several shells. Empty =
++    // the single disc at `position`. A unit inside several shells is hit once,
++    // pushed from the nearest one.
++    std::vector<Vector2D> volleyCentres;
++    const Vector2D& nearestCentre(const Vector2D& p) const {
++        if (volleyCentres.empty()) return position;
++        size_t best = 0;
++        float bd = volleyCentres[0].distanceTo(p);
++        for (size_t i = 1; i < volleyCentres.size(); ++i) {
++            const float d = volleyCentres[i].distanceTo(p);
++            if (d < bd) { bd = d; best = i; }
++        }
++        return volleyCentres[best];
++    }
+ 
+     bool isRolling() const { return rollRange > 0.0f; }
+ 
+@@ -211,7 +225,7 @@
+             bool teamMatches = alliesOnly ? (entity->team == this->team) : (entity->team != this->team);
+             if (entity->isAlive() && entity->takesAreaDamage() && teamMatches && entity->id != this->id
+                 && (!groundOnly || !(entity->isFlying || entity->jumpingNow))
+-                && position.distanceTo(entity->position) <= radius + CombatEntity::effectiveRadiusOf(*entity)) {
++                && nearestCentre(entity->position).distanceTo(entity->position) <= radius + CombatEntity::effectiveRadiusOf(*entity)) {
+                 candidates.push_back(entity);
+             }
+         }
+@@ -248,7 +262,7 @@
+             entity->takeDamage(dealt);
+             if (knockback != 0.0f && attractTicksLeft <= 0) {
+                 if (knockback > 0.0f) {
+-                    pushAway(*entity, position, knockback);
++                    pushAway(*entity, nearestCentre(entity->position), knockback);
+                 } else {
+                     pullToward(*entity, position, -knockback);
+                 }
+@@ -332,10 +346,57 @@
+         return std::find(sweptIds.begin(), sweptIds.end(), entityId) != sweptIds.end();
+     }
+ 
++    // Patch 0093 (CR_P0088=logreal): The Log in REAL rows. The 1.2 body is
++    // centred on the cast point; its centre travels rollRange real rows at
++    // LOG_REAL_SPEED real rows a tick. rollTravelled is the centre's travel.
++    // `position` is still the leading edge, in engine rows.
++    void updateRollReal(Board& board) {
++        rollTravelled += P0088::LOG_REAL_SPEED;
++        if (rollTravelled > rollRange) rollTravelled = rollRange;
++        const float half = P0088::LOG_REAL_HALF_DEPTH;
++        const float dir = static_cast<float>(rollDirY);
++        const float originR = ArenaLayout::realRow(rollOrigin.y);
++        position.y = ArenaLayout::engineRowOfReal(originR + dir * (rollTravelled + half));
++        const float halfWidth = rollWidth * 0.5f;
++        for (const auto& entity : board.getEntities()) {
++            if (!entity->isAlive() || !entity->takesAreaDamage()) continue;
++            if (entity->team == this->team || entity->id == this->id) continue;
++            if (groundOnly && (entity->isFlying || entity->jumpingNow)) continue;
++            if (alreadySwept(entity->id)) continue;
++            const float r = CombatEntity::effectiveRadiusOf(*entity);
++            const float dx = entity->position.x - rollOrigin.x;
++            const float dy = (ArenaLayout::realRow(entity->position.y) - originR) * dir;
++            if (std::fabs(dx) > halfWidth + r) continue;
++            if (dy - r > rollTravelled + half) continue;        // not reached by the leading edge
++            if (dy + r < rollTravelled - half) continue;        // behind the trailing edge
++            sweptIds.push_back(entity->id);
++            const int dealt = entity->isTower() ? towerDamage(damage) : damage;
++            entity->takeDamage(dealt);
++            board.statsEvents.notifyDamageDealt(
++                { id, team, cardId, entity->id, entity->cardId, entity->team, dealt, board.currentTick, entity->isTower() });
++            if (rollKnockback > 0.0f) {
++                float lateral = (halfWidth > 0.0f) ? (dx / halfWidth) : 0.0f;
++                if (lateral > 1.0f) lateral = 1.0f;
++                if (lateral < -1.0f) lateral = -1.0f;
++                const float forward = 1.0f - std::fabs(lateral);
++                pushAlong(*entity, lateral, forward * dir, rollKnockback);
++            }
++            if (onHit) {
++                auto combatTarget = std::dynamic_pointer_cast<CombatEntity>(entity);
++                if (combatTarget) onHit->apply(combatTarget);
++            }
++        }
++        if (rollTravelled >= rollRange) {
++            if (spawnOnDetonate) spawnOnDetonate->apply(board, position, team);
++            hp = 0;
++        }
++    }
++
+     // One tick of a rolling sweep: advance, damage whatever the corridor newly
+     // reached, and throw each victim in a direction set by where across the
+     // corridor it was caught.
+     void updateRoll(Board& board) {
++        if (P0088::logReal() && cardId == 33) { updateRollReal(board); return; }   // patch 0093 logreal
+         rollTravelled += rollSpeed;
+         if (rollTravelled > rollRange) rollTravelled = rollRange;
+         // The position tracks the leading edge, which is what the replay
+diff -ruN a/include/entities/CombatEntity.h b/include/entities/CombatEntity.h
+--- a/include/entities/CombatEntity.h	2026-11-27 13:30:30
++++ b/include/entities/CombatEntity.h	2026-11-28 17:57:12
+@@ -274,6 +274,17 @@
+     // down hideAfterIdleTicks after the last one left. Uses the invisibility
+     // state above (CardStats::withHidesWhenIdle sets both).
+     bool hidesWhenIdle = false;
++    // Patch 0093 (CR_P0088=towerreach): this unit (a Crown Tower) measures
++    // acquisition, range and sight in real rows (ArenaLayout::realRow).
++    bool realReach = false;
++    float ruleDist(const Vector2D& p) const {
++        if (realReach) {
++            const float dx = p.x - position.x;
++            const float dy = ArenaLayout::realRow(p.y) - ArenaLayout::realRow(position.y);
++            return std::sqrt(dx * dx + dy * dy);
++        }
++        return position.distanceTo(p);
++    }
+     int hideAfterIdleTicks = 0;
+ 
+     // Periodic effects while alive (Witch, Night Witch, Furnace, huts,
+@@ -980,7 +991,7 @@
+         if (!target && jumpLock) target = resolveCurrentTarget(board);
+         if (!target) {
+             target = stunned ? nullptr : resolveCurrentTarget(board);
+-            if (target && position.distanceTo(target->position) > effectiveRangeTo(target)) {
++            if (target && ruleDist(target->position) > effectiveRangeTo(target)) {
+                 target = nullptr;
+             }
+             if (!target) {
+@@ -992,7 +1003,7 @@
+         // its sight, stunned or not. findTarget also returns the lane
+         // objective when nothing is in sight, hence the distance test.
+         if (hidesWhenIdle && target
+-            && position.distanceTo(target->position) <= effectiveSightTo(target)) {
++            && ruleDist(target->position) <= effectiveSightTo(target)) {
+             visibleTicksRemaining = hideAfterIdleTicks;
+         }
+ 
+@@ -1022,7 +1033,7 @@
+                 ticksOnTarget++;
+             }
+ 
+-            float dist = position.distanceTo(target->position);
++            float dist = ruleDist(target->position);
+             float effectiveAttackRange = effectiveRangeTo(target);
+ 
+             // Patch 0091 bushpop (P0088.h): the Suspicious Bush deals no damage;
+@@ -1339,7 +1350,7 @@
+         const float myRadius = ownEffectiveRadius();   // loop invariant
+         for (const auto& entity : board.getEntities()) {
+             if (!isValidTarget(entity)) continue;
+-            float dist = position.distanceTo(entity->position);
++            float dist = ruleDist(entity->position);
+             if (entity->isTower() && dist < minTowerDistance) {
+                 minTowerDistance = dist;
+                 closestTower = entity;
+@@ -1518,7 +1529,10 @@
+         if (entity->id == excludeId) continue; // already hit as the primary target
+         if (entity->team == attackerTeam || !entity->isAlive() || !entity->takesAreaDamage()) continue;
+         if (!hitsAir && (entity->isFlying || entity->jumpingNow)) continue; // jumpingNow: patch 0088
+-        if (origin.distanceTo(entity->position) > radius) continue;
++        // Patch 0093 (CR_P0088=areasize): to the body's surface (E22: Sparky's
++        // 1.8 splash on a King 3.17 away).
++        const float reach = radius + (P0088::areaSize() ? CombatEntity::effectiveRadiusOf(*entity) : 0.0f);
++        if (origin.distanceTo(entity->position) > reach) continue;
+         entity->takeDamage(dealt);
+         board.statsEvents.notifyDamageDealt(
+             { attackerId, attackerTeam, attackerCardId, entity->id, entity->cardId, entity->team, dealt, board.currentTick, entity->isTower() });
+diff -ruN a/include/entities/Tower.h b/include/entities/Tower.h
+--- a/include/entities/Tower.h	2026-11-25 01:59:19
++++ b/include/entities/Tower.h	2026-11-28 17:57:16
+@@ -9,6 +9,7 @@
+         float attackRange, int damage, int attackCooldown, char symbol)
+         : Building(id, x, y, hp, team, symbol, attackRange, damage, attackCooldown, -1) {
+         targetsAir = true; // every tower defends against air
++        realReach = P0088::towerReach();   // patch 0093 towerreach
+         // Fallback for towers built outside GameManager (tests): sight never
+         // below attack range. GameManager sets the sourced values afterwards.
+         sightRange = attackRange;
+diff -ruN a/include/entities/Troop.h b/include/entities/Troop.h
+--- a/include/entities/Troop.h	2026-11-27 13:46:52
++++ b/include/entities/Troop.h	2026-11-28 16:22:15
+@@ -152,7 +152,10 @@
+         // way across (crforge RouteFollower JUMPING: from the last land node
+         // to the first one beyond). CombatEntity::update clears it each tick
+         // before it moves, so a unit that stops is no longer jumping.
+-        if (P0088::jump() && jumper && moved && overWater(board, position, dest)) jumpingNow = true;
++        // Patch 0093 (CR_P0088=jumpbridge): not on the bridge deck, where it
++        // walks (E14: a Log passed under a Prince crossing on the bridge).
++        if (P0088::jump() && jumper && moved && overWater(board, position, dest)
++            && !(P0088::jumpBridge() && board.isOnBridge(position.x))) jumpingNow = true;
+     }
+ 
+     // Patch 0090 walklegs: a further leg in the same tick only within about
+diff -ruN a/src/bindings.cpp b/src/bindings.cpp
+--- a/src/bindings.cpp	2026-11-27 13:47:01
++++ b/src/bindings.cpp	2026-11-28 16:22:15
+@@ -680,6 +680,8 @@
+         d["cloakboard"] = P0088::cloakBoard(); d["bushboard"] = P0088::bushBoard(); d["bushpop"] = P0088::bushPop(); d["evogb"] = P0088::evoGb();   // patch 0091 (exact names only)
+         d["gangair"] = P0088::gangAir(); d["ghostsplash"] = P0088::ghostSplash(); d["ghostcloak"] = P0088::ghostCloak();   // patch 0091 priority 2
+         d["egreflect"] = P0088::egReflect(); d["eqbuilding"] = P0088::eqBuilding(); d["skbarrel"] = P0088::skBarrel(); d["kingback"] = P0088::kingBack();   // patch 0092 (exact names only)
++        d["logreal"] = P0088::logReal(); d["areasize"] = P0088::areaSize(); d["balloonfuse"] = P0088::balloonFuse(); d["jumpbridge"] = P0088::jumpBridge(); d["evobarrage"] = P0088::evoBarrage();   // patch 0093 (exact names only)
++        d["princessfirst"] = P0088::princessFirst(); d["towerreach"] = P0088::towerReach(); d["tornadonow"] = P0088::tornadoNow(); d["turretthrow"] = P0088::turretThrow();   // patch 0093 (exact names only)
+         return d;
+     }, "Patch 0088: the switches this process's engine has latched (read once from CR_P0088).");
+ 

@@ -2,7 +2,7 @@
 usage (engine from CR_ENGINE): grid.py TAGS.json OUT.json PROCS CELL [CELL...]
 Each cell is name or name:key=value,key=value over the defaults below."""
 import sys, os, json, time, collections, math
-ROOT = "/Users/samueldoane/cr-robot"
+ROOT = str(__import__("pathlib").Path(__file__).resolve().parents[1])
 sys.path.insert(0, ROOT)
 BASE = dict(path="new", off=0, se=6.0, levels=False, towers=False, illegal="wait", max_wait=10,
             after_end="truncate", forms="exact", seat=0, guards=True, oldmode="plain")

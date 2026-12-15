@@ -89,7 +89,7 @@ def _parse(argv=None):
     p.add_argument("--max-episodes", type=int, default=100_000)
     p.add_argument("--max-updates", type=int, default=0, help="0 = no limit")
     # environment
-    p.add_argument("--decision-ticks", type=int, default=None,
+    p.add_argument("--decision-ticks", type=float, default=None,
                    help="engine ticks per decision (default: the checkpoint's, else 5)")
     p.add_argument("--act-delay", default="3,6,1", help="lo,hi,jitter ticks; '' = off")
     p.add_argument("--no-board-noise", action="store_true")
@@ -124,6 +124,8 @@ def _parse(argv=None):
     p.add_argument("--lr", type=float, default=5e-5)
     p.add_argument("--warmup-lr", type=float, default=5e-4, help="value head, during critic warm-up")
     p.add_argument("--gamma", type=float, default=0.999, help="discount per game SECOND")
+    p.add_argument("--no-tower-potential", action="store_true",
+                   help="disable tower potential shaping while retaining the elixir leak penalty")
     p.add_argument("--gae-lambda", type=float, default=0.9, help="GAE lambda per game SECOND")
     p.add_argument("--rollout-seconds", type=float, default=500.0, help="game seconds per env per update")
     p.add_argument("--chunk-seconds", type=float, default=50.0, help="minibatch segment length")
@@ -143,7 +145,7 @@ def _parse(argv=None):
                    help="0 = KL(pi||clone) only, 1 = KL(clone||pi) only")
     p.add_argument("--kl-head-weights", default="1,1,1,1", help="when,what,where,ability")
     p.add_argument("--bc-head-weights", default="1,1,1",
-                   help="when,what,where: multiplies the cloning loss weights of these heads (default: as trained)")
+                   help="when,what,where[,dt]: multiplies the cloning loss weights of these heads (default: as trained)")
     p.add_argument("--kl-max", type=float, default=0.0,
                    help="> 0: raise the KL coefficient while the pre-update KL exceeds this")
     p.add_argument("--bc-start", type=float, default=0.5)
@@ -231,7 +233,9 @@ def convert_constants(dt, gamma=0.999, gae_lambda=0.9, rollout_seconds=500.0, ch
     discount horizon and the GAE horizon 1 / (1 - gamma * lambda) are the same
     number of game seconds at any interval. rollout / chunk: game seconds ->
     decisions. At dt = 10 every value is gen 1's (0.999, 0.9, 500, 50)."""
-    dt = int(dt)
+    if dt != 2.5 and dt != int(dt):
+        raise ValueError("supported intervals are whole engine ticks or 2.5 (4 Hz)")
+    dt = dt if dt == 2.5 else int(dt)
     if dt < 1:
         raise ValueError("decision_ticks must be >= 1")
     T = int(rollout_steps) or int(round(rollout_seconds * TICKS_PER_SECOND / dt))
@@ -592,15 +596,21 @@ class PoolTrainer(bt.BaseTrainer):
         self.net_cfg = dict(self.init_blob["cfg"])
         dt = a.decision_ticks or (self._blob or {}).get("decision_ticks") \
             or self.init_blob.get("decision_ticks") or 5
-        if self._blob is not None and int(self._blob["decision_ticks"]) != int(dt):
+        if self._blob is not None and self._blob["decision_ticks"] != dt:
             raise SystemExit(f"state.pth was trained at {self._blob['decision_ticks']} ticks per decision, "
                              f"not {dt}")
-        self.dt = int(dt)
+        self.dt = dt if dt == 2.5 else int(dt)
+        if self.dt != dt:
+            raise ValueError("unsupported decision interval")
         self.conv = convert_constants(self.dt, a.gamma, a.gae_lambda, a.rollout_seconds, a.chunk_seconds,
                                       a.rollout_steps, a.chunk_steps)
         self.n_updates = int(self._blob["n_updates"]) if self._blob is not None else 0
         # The potential shaping is policy-invariant only at the PPO discount.
-        self.spec = R.RewardSpec(**dict(G.DEFAULT_SPEC, gamma=self.conv["gamma"]))
+        reward = dict(G.DEFAULT_SPEC, gamma=self.conv["gamma"])
+        if getattr(a, "no_tower_potential", False):
+            reward["w_tower"] = 0.
+        self.spec = R.RewardSpec(**reward)
+        print(">>> reward spec:", self.spec.as_dict(), flush=True)
         R.install_reward(self.spec)
         cfg = bt.PPOConfig(
             num_envs=int(a.num_envs), gamma=self.conv["gamma"], gae_lambda=self.conv["gae_lambda"],
@@ -640,6 +650,8 @@ class PoolTrainer(bt.BaseTrainer):
         b = self.init_blob
         meta = {"names": b["names"], "decision_ticks": self.dt, "lead": b["lead"],
                 "dataset": b["dataset"], "dataset_fp": b["dataset_fp"], "train": b.get("train")}
+        if self.dt == 2.5:
+            meta["decision_tick_pattern"] = [2, 3]
         meta.update(extra)
         return meta
 
@@ -939,14 +951,16 @@ class PoolTrainer(bt.BaseTrainer):
                    # the critic is fitted to this run's returns, not to human outcomes
                    "weights": dict(tr.get("loss_weights") or {}, value=0.0)}
         _bw = [float(v) for v in a.bc_head_weights.split(",")]
+        if len(_bw) not in (3, 4):
+            raise ValueError("--bc-head-weights expects when,what,where[,dt]")
         if _bw != [1.0, 1.0, 1.0]:
             _W = dict(BT.LOSS_W, **self.bc["weights"])
-            for _h, _v in zip(("when", "what", "where"), _bw):
+            for _h, _v in zip(("when", "what", "where", "dt"), _bw):
                 self.bc["weights"][_h] = _W[_h] * _v
             print(f">>> cloning head weights (--bc-head-weights {a.bc_head_weights}): {self.bc['weights']}", flush=True)
         print(f">>> cloning rows: {root} (train split, groups {groups}, grid {grid} ticks, "
               f"lead {self.init_blob['lead']}, noise {'on' if cache is not None else 'off'})", flush=True)
-        if grid != self.dt:
+        if grid != self.dt and self.bc["weights"].get("when", BT.LOSS_W["when"]) != 0:
             print(f">>> WARNING: the cloning rows are on a {grid}-tick grid and this run decides every "
                   f"{self.dt} ticks: the WHEN target's rate per decision does not match", flush=True)
 

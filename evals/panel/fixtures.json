@@ -1,0 +1,8936 @@
+{
+  "decks": [
+    {
+      "session": "125201",
+      "match": 1,
+      "cards": [
+        [
+          "Battle Ram",
+          "ev1"
+        ],
+        [
+          "Electro Wizard",
+          "hero"
+        ],
+        [
+          "Royal Ghost",
+          "ev1"
+        ],
+        [
+          "Magic Archer",
+          ""
+        ],
+        [
+          "P.E.K.K.A",
+          ""
+        ],
+        [
+          "Bandit",
+          ""
+        ],
+        [
+          "Zap",
+          ""
+        ],
+        [
+          "Fireball",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "battle-ram-ev1",
+        "electro-wizard-hero",
+        "royal-ghost-ev1",
+        "magic-archer",
+        "pekka",
+        "bandit",
+        "zap",
+        "fireball"
+      ],
+      "ids": [
+        161,
+        186,
+        136,
+        63,
+        13,
+        50,
+        29,
+        7
+      ],
+      "new_exact_deck_in_current_pool_sources": false
+    },
+    {
+      "session": "125201",
+      "match": 2,
+      "cards": [
+        [
+          "Cannon",
+          "ev1"
+        ],
+        [
+          "Knight",
+          "hero"
+        ],
+        [
+          "Giant Snowball",
+          "ev1"
+        ],
+        [
+          "Goblin Drill",
+          ""
+        ],
+        [
+          "Goblin Demolisher",
+          ""
+        ],
+        [
+          "Fireball",
+          ""
+        ],
+        [
+          "Skeletons",
+          ""
+        ],
+        [
+          "Electro Spirit",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "cannon-ev1",
+        "knight-hero",
+        "giant-snowball-ev1",
+        "goblin-drill",
+        "goblin-demolisher",
+        "fireball",
+        "skeletons",
+        "electro-spirit"
+      ],
+      "ids": [
+        129,
+        166,
+        158,
+        98,
+        66,
+        7,
+        24,
+        75
+      ],
+      "new_exact_deck_in_current_pool_sources": true
+    },
+    {
+      "session": "130938",
+      "match": 1,
+      "cards": [
+        [
+          "Electro Dragon",
+          "ev1"
+        ],
+        [
+          "Little Prince",
+          ""
+        ],
+        [
+          "Inferno Dragon",
+          "ev1"
+        ],
+        [
+          "Elixir Golem",
+          ""
+        ],
+        [
+          "Golem",
+          ""
+        ],
+        [
+          "Lumberjack",
+          ""
+        ],
+        [
+          "Arrows",
+          ""
+        ],
+        [
+          "Elixir Collector",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "electro-dragon-ev1",
+        "little-prince",
+        "inferno-dragon-ev1",
+        "elixir-golem",
+        "golem",
+        "lumberjack",
+        "arrows",
+        "elixir-collector"
+      ],
+      "ids": [
+        151,
+        120,
+        163,
+        90,
+        19,
+        21,
+        3,
+        99
+      ],
+      "new_exact_deck_in_current_pool_sources": true
+    },
+    {
+      "session": "194951",
+      "match": 1,
+      "cards": [
+        [
+          "Tesla",
+          "ev1"
+        ],
+        [
+          "Bowler",
+          "hero"
+        ],
+        [
+          "Musketeer",
+          "ev1"
+        ],
+        [
+          "Royal Delivery",
+          ""
+        ],
+        [
+          "Rocket",
+          ""
+        ],
+        [
+          "Skeletons",
+          ""
+        ],
+        [
+          "Ice Spirit",
+          ""
+        ],
+        [
+          "The Log",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "tesla-ev1",
+        "bowler-hero",
+        "musketeer-ev1",
+        "royal-delivery",
+        "rocket",
+        "skeletons",
+        "ice-spirit",
+        "the-log"
+      ],
+      "ids": [
+        154,
+        185,
+        140,
+        111,
+        30,
+        24,
+        72,
+        33
+      ],
+      "new_exact_deck_in_current_pool_sources": false
+    },
+    {
+      "session": "194951",
+      "match": 2,
+      "cards": [
+        [
+          "Royal Hogs",
+          "ev1"
+        ],
+        [
+          "Golden Knight",
+          ""
+        ],
+        [
+          "Skeletons",
+          "ev1"
+        ],
+        [
+          "Three Musketeers",
+          ""
+        ],
+        [
+          "Fireball",
+          ""
+        ],
+        [
+          "Hunter",
+          ""
+        ],
+        [
+          "Electro Spirit",
+          ""
+        ],
+        [
+          "The Log",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "royal-hogs-ev1",
+        "golden-knight",
+        "skeletons-ev1",
+        "three-musketeers",
+        "fireball",
+        "hunter",
+        "electro-spirit",
+        "the-log"
+      ],
+      "ids": [
+        162,
+        116,
+        125,
+        80,
+        7,
+        62,
+        75,
+        33
+      ],
+      "new_exact_deck_in_current_pool_sources": false
+    },
+    {
+      "session": "194951",
+      "match": 3,
+      "cards": [
+        [
+          "Bats",
+          "ev1"
+        ],
+        [
+          "Dark Prince",
+          "hero"
+        ],
+        [
+          "Furnace",
+          "ev1"
+        ],
+        [
+          "Miner",
+          ""
+        ],
+        [
+          "Electro Wizard",
+          ""
+        ],
+        [
+          "Poison",
+          ""
+        ],
+        [
+          "Goblin Hut",
+          ""
+        ],
+        [
+          "Ram Rider",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "bats-ev1",
+        "dark-prince-hero",
+        "furnace-ev1",
+        "miner",
+        "electro-wizard",
+        "poison",
+        "goblin-hut",
+        "ram-rider"
+      ],
+      "ids": [
+        126,
+        184,
+        138,
+        52,
+        35,
+        32,
+        95,
+        87
+      ],
+      "new_exact_deck_in_current_pool_sources": true
+    },
+    {
+      "session": "194951",
+      "match": 4,
+      "cards": [
+        [
+          "Wall Breakers",
+          "ev1"
+        ],
+        [
+          "Knight",
+          "hero"
+        ],
+        [
+          "Royal Hogs",
+          "ev1"
+        ],
+        [
+          "Earthquake",
+          ""
+        ],
+        [
+          "Royal Delivery",
+          ""
+        ],
+        [
+          "Fire Spirit",
+          ""
+        ],
+        [
+          "The Log",
+          ""
+        ],
+        [
+          "Cannon",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "wall-breakers-ev1",
+        "knight-hero",
+        "royal-hogs-ev1",
+        "earthquake",
+        "royal-delivery",
+        "fire-spirit",
+        "the-log",
+        "cannon"
+      ],
+      "ids": [
+        123,
+        166,
+        162,
+        103,
+        111,
+        73,
+        33,
+        25
+      ],
+      "new_exact_deck_in_current_pool_sources": true
+    },
+    {
+      "session": "194951",
+      "match": 5,
+      "cards": [
+        [
+          "Cannon",
+          "ev1"
+        ],
+        [
+          "Goblinstein",
+          ""
+        ],
+        [
+          "Goblin Drill",
+          "ev1"
+        ],
+        [
+          "The Log",
+          ""
+        ],
+        [
+          "Skeletons",
+          ""
+        ],
+        [
+          "Fire Spirit",
+          ""
+        ],
+        [
+          "Bomber",
+          ""
+        ],
+        [
+          "Poison",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "cannon-ev1",
+        "goblinstein",
+        "goblin-drill-ev1",
+        "the-log",
+        "skeletons",
+        "fire-spirit",
+        "bomber",
+        "poison"
+      ],
+      "ids": [
+        129,
+        121,
+        153,
+        33,
+        24,
+        73,
+        9,
+        32
+      ],
+      "new_exact_deck_in_current_pool_sources": false
+    },
+    {
+      "session": "194951",
+      "match": 6,
+      "cards": [
+        [
+          "Musketeer",
+          "ev1"
+        ],
+        [
+          "Knight",
+          "hero"
+        ],
+        [
+          "Tombstone",
+          "hero"
+        ],
+        [
+          "Ice Wizard",
+          ""
+        ],
+        [
+          "Earthquake",
+          ""
+        ],
+        [
+          "Hog Rider",
+          ""
+        ],
+        [
+          "Electro Spirit",
+          ""
+        ],
+        [
+          "Barbarian Barrel",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "musketeer-ev1",
+        "knight-hero",
+        "tombstone-hero",
+        "ice-wizard",
+        "earthquake",
+        "hog-rider",
+        "electro-spirit",
+        "barbarian-barrel"
+      ],
+      "ids": [
+        140,
+        166,
+        188,
+        34,
+        103,
+        15,
+        75,
+        101
+      ],
+      "new_exact_deck_in_current_pool_sources": true
+    },
+    {
+      "session": "194951",
+      "match": 7,
+      "cards": [
+        [
+          "Ice Spirit",
+          "ev1"
+        ],
+        [
+          "Ice Golem",
+          "hero"
+        ],
+        [
+          "Musketeer",
+          "ev1"
+        ],
+        [
+          "Cannon",
+          ""
+        ],
+        [
+          "Hog Rider",
+          ""
+        ],
+        [
+          "The Log",
+          ""
+        ],
+        [
+          "Fireball",
+          ""
+        ],
+        [
+          "Skeletons",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "ice-spirit-ev1",
+        "ice-golem-hero",
+        "musketeer-ev1",
+        "cannon",
+        "hog-rider",
+        "the-log",
+        "fireball",
+        "skeletons"
+      ],
+      "ids": [
+        144,
+        175,
+        140,
+        25,
+        15,
+        33,
+        7,
+        24
+      ],
+      "new_exact_deck_in_current_pool_sources": false
+    },
+    {
+      "session": "201823",
+      "match": 1,
+      "cards": [
+        [
+          "Mortar",
+          "ev1"
+        ],
+        [
+          "Goblinstein",
+          ""
+        ],
+        [
+          "Minion Horde",
+          "ev1"
+        ],
+        [
+          "Cannon Cart",
+          ""
+        ],
+        [
+          "Mother Witch",
+          ""
+        ],
+        [
+          "Fireball",
+          ""
+        ],
+        [
+          "Goblin Gang",
+          ""
+        ],
+        [
+          "Barbarian Barrel",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "mortar-ev1",
+        "goblinstein",
+        "minion-horde-ev1",
+        "cannon-cart",
+        "mother-witch",
+        "fireball",
+        "goblin-gang",
+        "barbarian-barrel"
+      ],
+      "ids": [
+        152,
+        121,
+        149,
+        69,
+        68,
+        7,
+        112,
+        101
+      ],
+      "new_exact_deck_in_current_pool_sources": false
+    },
+    {
+      "session": "201823",
+      "match": 2,
+      "cards": [
+        [
+          "Archers",
+          "ev1"
+        ],
+        [
+          "Knight",
+          "hero"
+        ],
+        [
+          "Tesla",
+          "ev1"
+        ],
+        [
+          "Skeletons",
+          ""
+        ],
+        [
+          "Electro Spirit",
+          ""
+        ],
+        [
+          "X-Bow",
+          ""
+        ],
+        [
+          "Rocket",
+          ""
+        ],
+        [
+          "The Log",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "archers-ev1",
+        "knight-hero",
+        "tesla-ev1",
+        "skeletons",
+        "electro-spirit",
+        "x-bow",
+        "rocket",
+        "the-log"
+      ],
+      "ids": [
+        128,
+        166,
+        154,
+        24,
+        75,
+        92,
+        30,
+        33
+      ],
+      "new_exact_deck_in_current_pool_sources": false
+    },
+    {
+      "session": "201823",
+      "match": 3,
+      "cards": [
+        [
+          "Bats",
+          "ev1"
+        ],
+        [
+          "Little Prince",
+          ""
+        ],
+        [
+          "Cannon",
+          "ev1"
+        ],
+        [
+          "Barbarian Barrel",
+          ""
+        ],
+        [
+          "Miner",
+          ""
+        ],
+        [
+          "Skeletons",
+          ""
+        ],
+        [
+          "Rune Giant",
+          ""
+        ],
+        [
+          "Poison",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "bats-ev1",
+        "little-prince",
+        "cannon-ev1",
+        "barbarian-barrel",
+        "miner",
+        "skeletons",
+        "rune-giant",
+        "poison"
+      ],
+      "ids": [
+        126,
+        120,
+        129,
+        101,
+        52,
+        24,
+        86,
+        32
+      ],
+      "new_exact_deck_in_current_pool_sources": false
+    },
+    {
+      "session": "201823",
+      "match": 4,
+      "cards": [
+        [
+          "Goblin Drill",
+          "ev1"
+        ],
+        [
+          "Mini P.E.K.K.A",
+          "hero"
+        ],
+        [
+          "Firecracker",
+          "ev1"
+        ],
+        [
+          "The Log",
+          ""
+        ],
+        [
+          "Tesla",
+          ""
+        ],
+        [
+          "Fireball",
+          ""
+        ],
+        [
+          "Ice Spirit",
+          ""
+        ],
+        [
+          "Skeletons",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "goblin-drill-ev1",
+        "mini-pekka-hero",
+        "firecracker-ev1",
+        "the-log",
+        "tesla",
+        "fireball",
+        "ice-spirit",
+        "skeletons"
+      ],
+      "ids": [
+        153,
+        170,
+        130,
+        33,
+        26,
+        7,
+        72,
+        24
+      ],
+      "new_exact_deck_in_current_pool_sources": true
+    },
+    {
+      "session": "201823",
+      "match": 5,
+      "cards": [
+        [
+          "Wall Breakers",
+          "ev1"
+        ],
+        [
+          "Berserker",
+          "hero"
+        ],
+        [
+          "Magic Archer",
+          "hero"
+        ],
+        [
+          "Bats",
+          ""
+        ],
+        [
+          "Bomb Tower",
+          ""
+        ],
+        [
+          "Barbarian Barrel",
+          ""
+        ],
+        [
+          "Ice Spirit",
+          ""
+        ],
+        [
+          "Miner",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "wall-breakers-ev1",
+        "berserker-hero",
+        "magic-archer-hero",
+        "bats",
+        "bomb-tower",
+        "barbarian-barrel",
+        "ice-spirit",
+        "miner"
+      ],
+      "ids": [
+        123,
+        187,
+        171,
+        78,
+        27,
+        101,
+        72,
+        52
+      ],
+      "new_exact_deck_in_current_pool_sources": true
+    },
+    {
+      "session": "201823",
+      "match": 6,
+      "cards": [
+        [
+          "Baby Dragon",
+          "ev1"
+        ],
+        [
+          "Mega Minion",
+          "hero"
+        ],
+        [
+          "Valkyrie",
+          "ev1"
+        ],
+        [
+          "Lava Hound",
+          ""
+        ],
+        [
+          "Skeleton Barrel",
+          ""
+        ],
+        [
+          "Zap",
+          ""
+        ],
+        [
+          "Fireball",
+          ""
+        ],
+        [
+          "Royal Hogs",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "baby-dragon-ev1",
+        "mega-minion-hero",
+        "valkyrie-ev1",
+        "lava-hound",
+        "skeleton-barrel",
+        "zap",
+        "fireball",
+        "royal-hogs"
+      ],
+      "ids": [
+        137,
+        173,
+        147,
+        91,
+        89,
+        29,
+        7,
+        82
+      ],
+      "new_exact_deck_in_current_pool_sources": true
+    },
+    {
+      "session": "201823",
+      "match": 7,
+      "cards": [
+        [
+          "Goblin Drill",
+          "ev1"
+        ],
+        [
+          "Little Prince",
+          ""
+        ],
+        [
+          "Mirror",
+          "ev1"
+        ],
+        [
+          "Giant Snowball",
+          ""
+        ],
+        [
+          "Skeletons",
+          ""
+        ],
+        [
+          "Ice Golem",
+          ""
+        ],
+        [
+          "Poison",
+          ""
+        ],
+        [
+          "Cannon",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "goblin-drill-ev1",
+        "little-prince",
+        "mirror-ev1",
+        "giant-snowball",
+        "skeletons",
+        "ice-golem",
+        "poison",
+        "cannon"
+      ],
+      "ids": [
+        153,
+        120,
+        180,
+        100,
+        24,
+        40,
+        32,
+        25
+      ],
+      "new_exact_deck_in_current_pool_sources": false
+    },
+    {
+      "session": "201823",
+      "match": 8,
+      "cards": [
+        [
+          "Royal Hogs",
+          "ev1"
+        ],
+        [
+          "Balloon",
+          "hero"
+        ],
+        [
+          "Musketeer",
+          "ev1"
+        ],
+        [
+          "Ram Rider",
+          ""
+        ],
+        [
+          "Wall Breakers",
+          ""
+        ],
+        [
+          "Fireball",
+          ""
+        ],
+        [
+          "Royal Giant",
+          ""
+        ],
+        [
+          "Three Musketeers",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "royal-hogs-ev1",
+        "balloon-hero",
+        "musketeer-ev1",
+        "ram-rider",
+        "wall-breakers",
+        "fireball",
+        "royal-giant",
+        "three-musketeers"
+      ],
+      "ids": [
+        162,
+        181,
+        140,
+        87,
+        83,
+        7,
+        18,
+        80
+      ],
+      "new_exact_deck_in_current_pool_sources": true
+    },
+    {
+      "session": "201823",
+      "match": 9,
+      "cards": [
+        [
+          "Furnace",
+          "ev1"
+        ],
+        [
+          "Ice Wizard",
+          "hero"
+        ],
+        [
+          "Mini P.E.K.K.A",
+          "hero"
+        ],
+        [
+          "Barbarian Barrel",
+          ""
+        ],
+        [
+          "Skeletons",
+          ""
+        ],
+        [
+          "Poison",
+          ""
+        ],
+        [
+          "Goblin Hut",
+          ""
+        ],
+        [
+          "Graveyard",
+          ""
+        ]
+      ],
+      "mapped_cards": [
+        "furnace-ev1",
+        "ice-wizard-hero",
+        "mini-pekka-hero",
+        "barbarian-barrel",
+        "skeletons",
+        "poison",
+        "goblin-hut",
+        "graveyard"
+      ],
+      "ids": [
+        138,
+        183,
+        170,
+        101,
+        24,
+        32,
+        95,
+        110
+      ],
+      "new_exact_deck_in_current_pool_sources": true
+    }
+  ],
+  "unmapped": [],
+  "distinct_mapped": 19,
+  "distinct_novel": 10,
+  "scanned_decks": {
+    "evals/panel/meta_api_pool_live1128.json": 4766,
+    "data/ghost/v1": 504476,
+    "data/ghost/live3_1128d": 108
+  },
+  "clone_sha256": "60938004b9f464722f6dd22080eddeb57bcc66c6fac349e63d20edb9c50dc3be",
+  "fixtures": [
+    {
+      "id": 0,
+      "seed": 29240000,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        9
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          138,
+          183,
+          170,
+          101,
+          24,
+          32,
+          95,
+          110
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 1,
+      "seed": 29240000,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        9
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          138,
+          183,
+          170,
+          101,
+          24,
+          32,
+          95,
+          110
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 2,
+      "seed": 29240001,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        5
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          129,
+          121,
+          153,
+          33,
+          24,
+          73,
+          9,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 3,
+      "seed": 29240001,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        5
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          129,
+          121,
+          153,
+          33,
+          24,
+          73,
+          9,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 4,
+      "seed": 29240002,
+      "new_exact_deck": true,
+      "source": [
+        "130938",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          151,
+          120,
+          163,
+          90,
+          19,
+          21,
+          3,
+          99
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 5,
+      "seed": 29240002,
+      "new_exact_deck": true,
+      "source": [
+        "130938",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          151,
+          120,
+          163,
+          90,
+          19,
+          21,
+          3,
+          99
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 6,
+      "seed": 29240003,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        7
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          144,
+          175,
+          140,
+          25,
+          15,
+          33,
+          7,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 7,
+      "seed": 29240003,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        7
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          144,
+          175,
+          140,
+          25,
+          15,
+          33,
+          7,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 8,
+      "seed": 29240004,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        5
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          123,
+          187,
+          171,
+          78,
+          27,
+          101,
+          72,
+          52
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 9,
+      "seed": 29240004,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        5
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          123,
+          187,
+          171,
+          78,
+          27,
+          101,
+          72,
+          52
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 10,
+      "seed": 29240005,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          152,
+          121,
+          149,
+          69,
+          68,
+          7,
+          112,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 11,
+      "seed": 29240005,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          152,
+          121,
+          149,
+          69,
+          68,
+          7,
+          112,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 12,
+      "seed": 29240006,
+      "new_exact_deck": true,
+      "source": [
+        "125201",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          129,
+          166,
+          158,
+          98,
+          66,
+          7,
+          24,
+          75
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 13,
+      "seed": 29240006,
+      "new_exact_deck": true,
+      "source": [
+        "125201",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          129,
+          166,
+          158,
+          98,
+          66,
+          7,
+          24,
+          75
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 14,
+      "seed": 29240007,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        3
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          126,
+          120,
+          129,
+          101,
+          52,
+          24,
+          86,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 15,
+      "seed": 29240007,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        3
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          126,
+          120,
+          129,
+          101,
+          52,
+          24,
+          86,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 16,
+      "seed": 29240008,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        4
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          153,
+          170,
+          130,
+          33,
+          26,
+          7,
+          72,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 17,
+      "seed": 29240008,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        4
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          153,
+          170,
+          130,
+          33,
+          26,
+          7,
+          72,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 18,
+      "seed": 29240009,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          162,
+          116,
+          125,
+          80,
+          7,
+          62,
+          75,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 19,
+      "seed": 29240009,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          162,
+          116,
+          125,
+          80,
+          7,
+          62,
+          75,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 20,
+      "seed": 29240010,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        8
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          162,
+          181,
+          140,
+          87,
+          83,
+          7,
+          18,
+          80
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 21,
+      "seed": 29240010,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        8
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          162,
+          181,
+          140,
+          87,
+          83,
+          7,
+          18,
+          80
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 22,
+      "seed": 29240011,
+      "new_exact_deck": false,
+      "source": [
+        "125201",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          161,
+          186,
+          136,
+          63,
+          13,
+          50,
+          29,
+          7
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 23,
+      "seed": 29240011,
+      "new_exact_deck": false,
+      "source": [
+        "125201",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          161,
+          186,
+          136,
+          63,
+          13,
+          50,
+          29,
+          7
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 24,
+      "seed": 29240012,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        6
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          137,
+          173,
+          147,
+          91,
+          89,
+          29,
+          7,
+          82
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 25,
+      "seed": 29240012,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        6
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          137,
+          173,
+          147,
+          91,
+          89,
+          29,
+          7,
+          82
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 26,
+      "seed": 29240013,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        7
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          153,
+          120,
+          180,
+          100,
+          24,
+          40,
+          32,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 27,
+      "seed": 29240013,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        7
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          153,
+          120,
+          180,
+          100,
+          24,
+          40,
+          32,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 28,
+      "seed": 29240014,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        6
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          140,
+          166,
+          188,
+          34,
+          103,
+          15,
+          75,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 29,
+      "seed": 29240014,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        6
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          140,
+          166,
+          188,
+          34,
+          103,
+          15,
+          75,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 30,
+      "seed": 29240015,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          154,
+          185,
+          140,
+          111,
+          30,
+          24,
+          72,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 31,
+      "seed": 29240015,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          154,
+          185,
+          140,
+          111,
+          30,
+          24,
+          72,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 32,
+      "seed": 29240016,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        3
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          126,
+          184,
+          138,
+          52,
+          35,
+          32,
+          95,
+          87
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 33,
+      "seed": 29240016,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        3
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          126,
+          184,
+          138,
+          52,
+          35,
+          32,
+          95,
+          87
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 34,
+      "seed": 29240017,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          128,
+          166,
+          154,
+          24,
+          75,
+          92,
+          30,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 35,
+      "seed": 29240017,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          128,
+          166,
+          154,
+          24,
+          75,
+          92,
+          30,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 36,
+      "seed": 29240018,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        4
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          123,
+          166,
+          162,
+          103,
+          111,
+          73,
+          33,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 37,
+      "seed": 29240018,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        4
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          123,
+          166,
+          162,
+          103,
+          111,
+          73,
+          33,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 38,
+      "seed": 29240019,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        7
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          144,
+          175,
+          140,
+          25,
+          15,
+          33,
+          7,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 39,
+      "seed": 29240019,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        7
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          144,
+          175,
+          140,
+          25,
+          15,
+          33,
+          7,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 40,
+      "seed": 29240020,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        6
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          137,
+          173,
+          147,
+          91,
+          89,
+          29,
+          7,
+          82
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 41,
+      "seed": 29240020,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        6
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          137,
+          173,
+          147,
+          91,
+          89,
+          29,
+          7,
+          82
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 42,
+      "seed": 29240021,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          162,
+          116,
+          125,
+          80,
+          7,
+          62,
+          75,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 43,
+      "seed": 29240021,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          162,
+          116,
+          125,
+          80,
+          7,
+          62,
+          75,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 44,
+      "seed": 29240022,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        5
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          123,
+          187,
+          171,
+          78,
+          27,
+          101,
+          72,
+          52
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 45,
+      "seed": 29240022,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        5
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          123,
+          187,
+          171,
+          78,
+          27,
+          101,
+          72,
+          52
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 46,
+      "seed": 29240023,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          152,
+          121,
+          149,
+          69,
+          68,
+          7,
+          112,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 47,
+      "seed": 29240023,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          152,
+          121,
+          149,
+          69,
+          68,
+          7,
+          112,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 48,
+      "seed": 29240024,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        4
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          153,
+          170,
+          130,
+          33,
+          26,
+          7,
+          72,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 49,
+      "seed": 29240024,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        4
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          153,
+          170,
+          130,
+          33,
+          26,
+          7,
+          72,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 50,
+      "seed": 29240025,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        3
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          126,
+          120,
+          129,
+          101,
+          52,
+          24,
+          86,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 51,
+      "seed": 29240025,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        3
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          126,
+          120,
+          129,
+          101,
+          52,
+          24,
+          86,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 52,
+      "seed": 29240026,
+      "new_exact_deck": true,
+      "source": [
+        "130938",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          151,
+          120,
+          163,
+          90,
+          19,
+          21,
+          3,
+          99
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 53,
+      "seed": 29240026,
+      "new_exact_deck": true,
+      "source": [
+        "130938",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          151,
+          120,
+          163,
+          90,
+          19,
+          21,
+          3,
+          99
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 54,
+      "seed": 29240027,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          128,
+          166,
+          154,
+          24,
+          75,
+          92,
+          30,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 55,
+      "seed": 29240027,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          128,
+          166,
+          154,
+          24,
+          75,
+          92,
+          30,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 56,
+      "seed": 29240028,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        8
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          162,
+          181,
+          140,
+          87,
+          83,
+          7,
+          18,
+          80
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 57,
+      "seed": 29240028,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        8
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          162,
+          181,
+          140,
+          87,
+          83,
+          7,
+          18,
+          80
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 58,
+      "seed": 29240029,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          154,
+          185,
+          140,
+          111,
+          30,
+          24,
+          72,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 59,
+      "seed": 29240029,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          154,
+          185,
+          140,
+          111,
+          30,
+          24,
+          72,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 60,
+      "seed": 29240030,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        4
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          123,
+          166,
+          162,
+          103,
+          111,
+          73,
+          33,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 61,
+      "seed": 29240030,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        4
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          123,
+          166,
+          162,
+          103,
+          111,
+          73,
+          33,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 62,
+      "seed": 29240031,
+      "new_exact_deck": false,
+      "source": [
+        "125201",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          161,
+          186,
+          136,
+          63,
+          13,
+          50,
+          29,
+          7
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 63,
+      "seed": 29240031,
+      "new_exact_deck": false,
+      "source": [
+        "125201",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          161,
+          186,
+          136,
+          63,
+          13,
+          50,
+          29,
+          7
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 64,
+      "seed": 29240032,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        3
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          126,
+          184,
+          138,
+          52,
+          35,
+          32,
+          95,
+          87
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 65,
+      "seed": 29240032,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        3
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          126,
+          184,
+          138,
+          52,
+          35,
+          32,
+          95,
+          87
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 66,
+      "seed": 29240033,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        5
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          129,
+          121,
+          153,
+          33,
+          24,
+          73,
+          9,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 67,
+      "seed": 29240033,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        5
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          129,
+          121,
+          153,
+          33,
+          24,
+          73,
+          9,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 68,
+      "seed": 29240034,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        6
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          140,
+          166,
+          188,
+          34,
+          103,
+          15,
+          75,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 69,
+      "seed": 29240034,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        6
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          140,
+          166,
+          188,
+          34,
+          103,
+          15,
+          75,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 70,
+      "seed": 29240035,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        7
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          153,
+          120,
+          180,
+          100,
+          24,
+          40,
+          32,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 71,
+      "seed": 29240035,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        7
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          153,
+          120,
+          180,
+          100,
+          24,
+          40,
+          32,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 72,
+      "seed": 29240036,
+      "new_exact_deck": true,
+      "source": [
+        "125201",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          129,
+          166,
+          158,
+          98,
+          66,
+          7,
+          24,
+          75
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 73,
+      "seed": 29240036,
+      "new_exact_deck": true,
+      "source": [
+        "125201",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          129,
+          166,
+          158,
+          98,
+          66,
+          7,
+          24,
+          75
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 74,
+      "seed": 29240037,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        5
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          129,
+          121,
+          153,
+          33,
+          24,
+          73,
+          9,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 75,
+      "seed": 29240037,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        5
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          129,
+          121,
+          153,
+          33,
+          24,
+          73,
+          9,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 76,
+      "seed": 29240038,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        9
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          138,
+          183,
+          170,
+          101,
+          24,
+          32,
+          95,
+          110
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 77,
+      "seed": 29240038,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        9
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          138,
+          183,
+          170,
+          101,
+          24,
+          32,
+          95,
+          110
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 78,
+      "seed": 29240039,
+      "new_exact_deck": false,
+      "source": [
+        "125201",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          161,
+          186,
+          136,
+          63,
+          13,
+          50,
+          29,
+          7
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 79,
+      "seed": 29240039,
+      "new_exact_deck": false,
+      "source": [
+        "125201",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          161,
+          186,
+          136,
+          63,
+          13,
+          50,
+          29,
+          7
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 80,
+      "seed": 29240040,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        6
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          140,
+          166,
+          188,
+          34,
+          103,
+          15,
+          75,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 81,
+      "seed": 29240040,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        6
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          140,
+          166,
+          188,
+          34,
+          103,
+          15,
+          75,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 82,
+      "seed": 29240041,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        7
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          144,
+          175,
+          140,
+          25,
+          15,
+          33,
+          7,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 83,
+      "seed": 29240041,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        7
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          144,
+          175,
+          140,
+          25,
+          15,
+          33,
+          7,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 84,
+      "seed": 29240042,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        9
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          138,
+          183,
+          170,
+          101,
+          24,
+          32,
+          95,
+          110
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 85,
+      "seed": 29240042,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        9
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          138,
+          183,
+          170,
+          101,
+          24,
+          32,
+          95,
+          110
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 86,
+      "seed": 29240043,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          154,
+          185,
+          140,
+          111,
+          30,
+          24,
+          72,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 87,
+      "seed": 29240043,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          154,
+          185,
+          140,
+          111,
+          30,
+          24,
+          72,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 88,
+      "seed": 29240044,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        6
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          137,
+          173,
+          147,
+          91,
+          89,
+          29,
+          7,
+          82
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 89,
+      "seed": 29240044,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        6
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          137,
+          173,
+          147,
+          91,
+          89,
+          29,
+          7,
+          82
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 90,
+      "seed": 29240045,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        3
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          126,
+          120,
+          129,
+          101,
+          52,
+          24,
+          86,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 91,
+      "seed": 29240045,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        3
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          126,
+          120,
+          129,
+          101,
+          52,
+          24,
+          86,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 92,
+      "seed": 29240046,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        5
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          123,
+          187,
+          171,
+          78,
+          27,
+          101,
+          72,
+          52
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 93,
+      "seed": 29240046,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        5
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          123,
+          187,
+          171,
+          78,
+          27,
+          101,
+          72,
+          52
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 94,
+      "seed": 29240047,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          162,
+          116,
+          125,
+          80,
+          7,
+          62,
+          75,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 95,
+      "seed": 29240047,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          162,
+          116,
+          125,
+          80,
+          7,
+          62,
+          75,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 96,
+      "seed": 29240048,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        4
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          123,
+          166,
+          162,
+          103,
+          111,
+          73,
+          33,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 97,
+      "seed": 29240048,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        4
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          123,
+          166,
+          162,
+          103,
+          111,
+          73,
+          33,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 98,
+      "seed": 29240049,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        7
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          153,
+          120,
+          180,
+          100,
+          24,
+          40,
+          32,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 99,
+      "seed": 29240049,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        7
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          153,
+          120,
+          180,
+          100,
+          24,
+          40,
+          32,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 100,
+      "seed": 29240050,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        3
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          126,
+          184,
+          138,
+          52,
+          35,
+          32,
+          95,
+          87
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 101,
+      "seed": 29240050,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        3
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          126,
+          184,
+          138,
+          52,
+          35,
+          32,
+          95,
+          87
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 102,
+      "seed": 29240051,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          128,
+          166,
+          154,
+          24,
+          75,
+          92,
+          30,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 103,
+      "seed": 29240051,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          128,
+          166,
+          154,
+          24,
+          75,
+          92,
+          30,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 104,
+      "seed": 29240052,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        8
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          162,
+          181,
+          140,
+          87,
+          83,
+          7,
+          18,
+          80
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 105,
+      "seed": 29240052,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        8
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          162,
+          181,
+          140,
+          87,
+          83,
+          7,
+          18,
+          80
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 106,
+      "seed": 29240053,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          152,
+          121,
+          149,
+          69,
+          68,
+          7,
+          112,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 107,
+      "seed": 29240053,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          152,
+          121,
+          149,
+          69,
+          68,
+          7,
+          112,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 108,
+      "seed": 29240054,
+      "new_exact_deck": true,
+      "source": [
+        "125201",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          129,
+          166,
+          158,
+          98,
+          66,
+          7,
+          24,
+          75
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 109,
+      "seed": 29240054,
+      "new_exact_deck": true,
+      "source": [
+        "125201",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          129,
+          166,
+          158,
+          98,
+          66,
+          7,
+          24,
+          75
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 110,
+      "seed": 29240055,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        7
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          153,
+          120,
+          180,
+          100,
+          24,
+          40,
+          32,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 111,
+      "seed": 29240055,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        7
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          153,
+          120,
+          180,
+          100,
+          24,
+          40,
+          32,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 112,
+      "seed": 29240056,
+      "new_exact_deck": true,
+      "source": [
+        "130938",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          151,
+          120,
+          163,
+          90,
+          19,
+          21,
+          3,
+          99
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 113,
+      "seed": 29240056,
+      "new_exact_deck": true,
+      "source": [
+        "130938",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          151,
+          120,
+          163,
+          90,
+          19,
+          21,
+          3,
+          99
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 114,
+      "seed": 29240057,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          154,
+          185,
+          140,
+          111,
+          30,
+          24,
+          72,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 115,
+      "seed": 29240057,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          154,
+          185,
+          140,
+          111,
+          30,
+          24,
+          72,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 116,
+      "seed": 29240058,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        4
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          153,
+          170,
+          130,
+          33,
+          26,
+          7,
+          72,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 117,
+      "seed": 29240058,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        4
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          153,
+          170,
+          130,
+          33,
+          26,
+          7,
+          72,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 118,
+      "seed": 29240059,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        5
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          129,
+          121,
+          153,
+          33,
+          24,
+          73,
+          9,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 119,
+      "seed": 29240059,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        5
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          129,
+          121,
+          153,
+          33,
+          24,
+          73,
+          9,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 120,
+      "seed": 29240060,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        4
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          153,
+          170,
+          130,
+          33,
+          26,
+          7,
+          72,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 121,
+      "seed": 29240060,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        4
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          153,
+          170,
+          130,
+          33,
+          26,
+          7,
+          72,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 122,
+      "seed": 29240061,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          152,
+          121,
+          149,
+          69,
+          68,
+          7,
+          112,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 123,
+      "seed": 29240061,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          152,
+          121,
+          149,
+          69,
+          68,
+          7,
+          112,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 124,
+      "seed": 29240062,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        4
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          123,
+          166,
+          162,
+          103,
+          111,
+          73,
+          33,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 125,
+      "seed": 29240062,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        4
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          123,
+          166,
+          162,
+          103,
+          111,
+          73,
+          33,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 126,
+      "seed": 29240063,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          162,
+          116,
+          125,
+          80,
+          7,
+          62,
+          75,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 127,
+      "seed": 29240063,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          162,
+          116,
+          125,
+          80,
+          7,
+          62,
+          75,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 128,
+      "seed": 29240064,
+      "new_exact_deck": true,
+      "source": [
+        "130938",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          151,
+          120,
+          163,
+          90,
+          19,
+          21,
+          3,
+          99
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 129,
+      "seed": 29240064,
+      "new_exact_deck": true,
+      "source": [
+        "130938",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          151,
+          120,
+          163,
+          90,
+          19,
+          21,
+          3,
+          99
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 130,
+      "seed": 29240065,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          128,
+          166,
+          154,
+          24,
+          75,
+          92,
+          30,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 131,
+      "seed": 29240065,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          128,
+          166,
+          154,
+          24,
+          75,
+          92,
+          30,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 132,
+      "seed": 29240066,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        6
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          137,
+          173,
+          147,
+          91,
+          89,
+          29,
+          7,
+          82
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 133,
+      "seed": 29240066,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        6
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          137,
+          173,
+          147,
+          91,
+          89,
+          29,
+          7,
+          82
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 134,
+      "seed": 29240067,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        3
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          126,
+          120,
+          129,
+          101,
+          52,
+          24,
+          86,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 135,
+      "seed": 29240067,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        3
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          126,
+          120,
+          129,
+          101,
+          52,
+          24,
+          86,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 136,
+      "seed": 29240068,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        9
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          138,
+          183,
+          170,
+          101,
+          24,
+          32,
+          95,
+          110
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 137,
+      "seed": 29240068,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        9
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          138,
+          183,
+          170,
+          101,
+          24,
+          32,
+          95,
+          110
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 138,
+      "seed": 29240069,
+      "new_exact_deck": false,
+      "source": [
+        "125201",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          161,
+          186,
+          136,
+          63,
+          13,
+          50,
+          29,
+          7
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 139,
+      "seed": 29240069,
+      "new_exact_deck": false,
+      "source": [
+        "125201",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          161,
+          186,
+          136,
+          63,
+          13,
+          50,
+          29,
+          7
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 140,
+      "seed": 29240070,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        8
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          162,
+          181,
+          140,
+          87,
+          83,
+          7,
+          18,
+          80
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 141,
+      "seed": 29240070,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        8
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          162,
+          181,
+          140,
+          87,
+          83,
+          7,
+          18,
+          80
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 142,
+      "seed": 29240071,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        7
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          144,
+          175,
+          140,
+          25,
+          15,
+          33,
+          7,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 143,
+      "seed": 29240071,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        7
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          144,
+          175,
+          140,
+          25,
+          15,
+          33,
+          7,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 144,
+      "seed": 29240072,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        6
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          140,
+          166,
+          188,
+          34,
+          103,
+          15,
+          75,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 145,
+      "seed": 29240072,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        6
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          140,
+          166,
+          188,
+          34,
+          103,
+          15,
+          75,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 146,
+      "seed": 29240073,
+      "new_exact_deck": false,
+      "source": [
+        "125201",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          161,
+          186,
+          136,
+          63,
+          13,
+          50,
+          29,
+          7
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 147,
+      "seed": 29240073,
+      "new_exact_deck": false,
+      "source": [
+        "125201",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          161,
+          186,
+          136,
+          63,
+          13,
+          50,
+          29,
+          7
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 148,
+      "seed": 29240074,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        3
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          126,
+          184,
+          138,
+          52,
+          35,
+          32,
+          95,
+          87
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 149,
+      "seed": 29240074,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        3
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          126,
+          184,
+          138,
+          52,
+          35,
+          32,
+          95,
+          87
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 150,
+      "seed": 29240075,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          152,
+          121,
+          149,
+          69,
+          68,
+          7,
+          112,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 151,
+      "seed": 29240075,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          152,
+          121,
+          149,
+          69,
+          68,
+          7,
+          112,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 152,
+      "seed": 29240076,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        5
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          123,
+          187,
+          171,
+          78,
+          27,
+          101,
+          72,
+          52
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 153,
+      "seed": 29240076,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        5
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          123,
+          187,
+          171,
+          78,
+          27,
+          101,
+          72,
+          52
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 154,
+      "seed": 29240077,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        5
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          129,
+          121,
+          153,
+          33,
+          24,
+          73,
+          9,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 155,
+      "seed": 29240077,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        5
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          129,
+          121,
+          153,
+          33,
+          24,
+          73,
+          9,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 156,
+      "seed": 29240078,
+      "new_exact_deck": true,
+      "source": [
+        "125201",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          129,
+          166,
+          158,
+          98,
+          66,
+          7,
+          24,
+          75
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 157,
+      "seed": 29240078,
+      "new_exact_deck": true,
+      "source": [
+        "125201",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          129,
+          166,
+          158,
+          98,
+          66,
+          7,
+          24,
+          75
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 158,
+      "seed": 29240079,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          162,
+          116,
+          125,
+          80,
+          7,
+          62,
+          75,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 159,
+      "seed": 29240079,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          162,
+          116,
+          125,
+          80,
+          7,
+          62,
+          75,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 160,
+      "seed": 29240080,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        3
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          126,
+          184,
+          138,
+          52,
+          35,
+          32,
+          95,
+          87
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 161,
+      "seed": 29240080,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        3
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          126,
+          184,
+          138,
+          52,
+          35,
+          32,
+          95,
+          87
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 162,
+      "seed": 29240081,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          154,
+          185,
+          140,
+          111,
+          30,
+          24,
+          72,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 163,
+      "seed": 29240081,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          154,
+          185,
+          140,
+          111,
+          30,
+          24,
+          72,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 164,
+      "seed": 29240082,
+      "new_exact_deck": true,
+      "source": [
+        "130938",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          151,
+          120,
+          163,
+          90,
+          19,
+          21,
+          3,
+          99
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 165,
+      "seed": 29240082,
+      "new_exact_deck": true,
+      "source": [
+        "130938",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          151,
+          120,
+          163,
+          90,
+          19,
+          21,
+          3,
+          99
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 166,
+      "seed": 29240083,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        7
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          144,
+          175,
+          140,
+          25,
+          15,
+          33,
+          7,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 167,
+      "seed": 29240083,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        7
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          144,
+          175,
+          140,
+          25,
+          15,
+          33,
+          7,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 168,
+      "seed": 29240084,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        6
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          137,
+          173,
+          147,
+          91,
+          89,
+          29,
+          7,
+          82
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 169,
+      "seed": 29240084,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        6
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          137,
+          173,
+          147,
+          91,
+          89,
+          29,
+          7,
+          82
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 170,
+      "seed": 29240085,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        7
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          153,
+          120,
+          180,
+          100,
+          24,
+          40,
+          32,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 171,
+      "seed": 29240085,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        7
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          153,
+          120,
+          180,
+          100,
+          24,
+          40,
+          32,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 172,
+      "seed": 29240086,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        4
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          153,
+          170,
+          130,
+          33,
+          26,
+          7,
+          72,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 173,
+      "seed": 29240086,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        4
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          153,
+          170,
+          130,
+          33,
+          26,
+          7,
+          72,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 174,
+      "seed": 29240087,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          128,
+          166,
+          154,
+          24,
+          75,
+          92,
+          30,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 175,
+      "seed": 29240087,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          128,
+          166,
+          154,
+          24,
+          75,
+          92,
+          30,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 176,
+      "seed": 29240088,
+      "new_exact_deck": true,
+      "source": [
+        "125201",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          129,
+          166,
+          158,
+          98,
+          66,
+          7,
+          24,
+          75
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 177,
+      "seed": 29240088,
+      "new_exact_deck": true,
+      "source": [
+        "125201",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          129,
+          166,
+          158,
+          98,
+          66,
+          7,
+          24,
+          75
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 178,
+      "seed": 29240089,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        3
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          126,
+          120,
+          129,
+          101,
+          52,
+          24,
+          86,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 179,
+      "seed": 29240089,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        3
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          126,
+          120,
+          129,
+          101,
+          52,
+          24,
+          86,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 180,
+      "seed": 29240090,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        8
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          162,
+          181,
+          140,
+          87,
+          83,
+          7,
+          18,
+          80
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 181,
+      "seed": 29240090,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        8
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          162,
+          181,
+          140,
+          87,
+          83,
+          7,
+          18,
+          80
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 182,
+      "seed": 29240091,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        3
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          126,
+          120,
+          129,
+          101,
+          52,
+          24,
+          86,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 183,
+      "seed": 29240091,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        3
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          126,
+          120,
+          129,
+          101,
+          52,
+          24,
+          86,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 184,
+      "seed": 29240092,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        5
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          123,
+          187,
+          171,
+          78,
+          27,
+          101,
+          72,
+          52
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 185,
+      "seed": 29240092,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        5
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          123,
+          187,
+          171,
+          78,
+          27,
+          101,
+          72,
+          52
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 186,
+      "seed": 29240093,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        7
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          144,
+          175,
+          140,
+          25,
+          15,
+          33,
+          7,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 187,
+      "seed": 29240093,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        7
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          144,
+          175,
+          140,
+          25,
+          15,
+          33,
+          7,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 188,
+      "seed": 29240094,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        4
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          123,
+          166,
+          162,
+          103,
+          111,
+          73,
+          33,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 189,
+      "seed": 29240094,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        4
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          123,
+          166,
+          162,
+          103,
+          111,
+          73,
+          33,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 190,
+      "seed": 29240095,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          162,
+          116,
+          125,
+          80,
+          7,
+          62,
+          75,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 191,
+      "seed": 29240095,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          162,
+          116,
+          125,
+          80,
+          7,
+          62,
+          75,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 192,
+      "seed": 29240096,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        6
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          140,
+          166,
+          188,
+          34,
+          103,
+          15,
+          75,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 193,
+      "seed": 29240096,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        6
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          140,
+          166,
+          188,
+          34,
+          103,
+          15,
+          75,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 194,
+      "seed": 29240097,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          154,
+          185,
+          140,
+          111,
+          30,
+          24,
+          72,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 195,
+      "seed": 29240097,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          154,
+          185,
+          140,
+          111,
+          30,
+          24,
+          72,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 196,
+      "seed": 29240098,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        9
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          138,
+          183,
+          170,
+          101,
+          24,
+          32,
+          95,
+          110
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 197,
+      "seed": 29240098,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        9
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          138,
+          183,
+          170,
+          101,
+          24,
+          32,
+          95,
+          110
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 198,
+      "seed": 29240099,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        5
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          129,
+          121,
+          153,
+          33,
+          24,
+          73,
+          9,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 199,
+      "seed": 29240099,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        5
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          129,
+          121,
+          153,
+          33,
+          24,
+          73,
+          9,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 200,
+      "seed": 29240100,
+      "new_exact_deck": true,
+      "source": [
+        "125201",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          129,
+          166,
+          158,
+          98,
+          66,
+          7,
+          24,
+          75
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 201,
+      "seed": 29240100,
+      "new_exact_deck": true,
+      "source": [
+        "125201",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          129,
+          166,
+          158,
+          98,
+          66,
+          7,
+          24,
+          75
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 202,
+      "seed": 29240101,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          128,
+          166,
+          154,
+          24,
+          75,
+          92,
+          30,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 203,
+      "seed": 29240101,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          128,
+          166,
+          154,
+          24,
+          75,
+          92,
+          30,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 204,
+      "seed": 29240102,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        6
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          140,
+          166,
+          188,
+          34,
+          103,
+          15,
+          75,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 205,
+      "seed": 29240102,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        6
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          140,
+          166,
+          188,
+          34,
+          103,
+          15,
+          75,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 206,
+      "seed": 29240103,
+      "new_exact_deck": false,
+      "source": [
+        "125201",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          161,
+          186,
+          136,
+          63,
+          13,
+          50,
+          29,
+          7
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 207,
+      "seed": 29240103,
+      "new_exact_deck": false,
+      "source": [
+        "125201",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          161,
+          186,
+          136,
+          63,
+          13,
+          50,
+          29,
+          7
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 208,
+      "seed": 29240104,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        8
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          162,
+          181,
+          140,
+          87,
+          83,
+          7,
+          18,
+          80
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 209,
+      "seed": 29240104,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        8
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          162,
+          181,
+          140,
+          87,
+          83,
+          7,
+          18,
+          80
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 210,
+      "seed": 29240105,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          152,
+          121,
+          149,
+          69,
+          68,
+          7,
+          112,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 211,
+      "seed": 29240105,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          152,
+          121,
+          149,
+          69,
+          68,
+          7,
+          112,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 212,
+      "seed": 29240106,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        5
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          123,
+          187,
+          171,
+          78,
+          27,
+          101,
+          72,
+          52
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 213,
+      "seed": 29240106,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        5
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          123,
+          187,
+          171,
+          78,
+          27,
+          101,
+          72,
+          52
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 214,
+      "seed": 29240107,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        7
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          153,
+          120,
+          180,
+          100,
+          24,
+          40,
+          32,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 215,
+      "seed": 29240107,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        7
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          153,
+          120,
+          180,
+          100,
+          24,
+          40,
+          32,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 216,
+      "seed": 29240108,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        4
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          153,
+          170,
+          130,
+          33,
+          26,
+          7,
+          72,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 217,
+      "seed": 29240108,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        4
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          153,
+          170,
+          130,
+          33,
+          26,
+          7,
+          72,
+          24
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 218,
+      "seed": 29240109,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          152,
+          121,
+          149,
+          69,
+          68,
+          7,
+          112,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 219,
+      "seed": 29240109,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          152,
+          121,
+          149,
+          69,
+          68,
+          7,
+          112,
+          101
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 220,
+      "seed": 29240110,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        6
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          137,
+          173,
+          147,
+          91,
+          89,
+          29,
+          7,
+          82
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 221,
+      "seed": 29240110,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        6
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          137,
+          173,
+          147,
+          91,
+          89,
+          29,
+          7,
+          82
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 222,
+      "seed": 29240111,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          128,
+          166,
+          154,
+          24,
+          75,
+          92,
+          30,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 223,
+      "seed": 29240111,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          128,
+          166,
+          154,
+          24,
+          75,
+          92,
+          30,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 224,
+      "seed": 29240112,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        3
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          126,
+          184,
+          138,
+          52,
+          35,
+          32,
+          95,
+          87
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 225,
+      "seed": 29240112,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        3
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          126,
+          184,
+          138,
+          52,
+          35,
+          32,
+          95,
+          87
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 226,
+      "seed": 29240113,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          154,
+          185,
+          140,
+          111,
+          30,
+          24,
+          72,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 227,
+      "seed": 29240113,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          154,
+          185,
+          140,
+          111,
+          30,
+          24,
+          72,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 8,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 228,
+      "seed": 29240114,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        9
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          138,
+          183,
+          170,
+          101,
+          24,
+          32,
+          95,
+          110
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 229,
+      "seed": 29240114,
+      "new_exact_deck": true,
+      "source": [
+        "201823",
+        9
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          138,
+          183,
+          170,
+          101,
+          24,
+          32,
+          95,
+          110
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 230,
+      "seed": 29240115,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        7
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          153,
+          120,
+          180,
+          100,
+          24,
+          40,
+          32,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 231,
+      "seed": 29240115,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        7
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          153,
+          120,
+          180,
+          100,
+          24,
+          40,
+          32,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 9,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 232,
+      "seed": 29240116,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        4
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          123,
+          166,
+          162,
+          103,
+          111,
+          73,
+          33,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 233,
+      "seed": 29240116,
+      "new_exact_deck": true,
+      "source": [
+        "194951",
+        4
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          123,
+          166,
+          162,
+          103,
+          111,
+          73,
+          33,
+          25
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 234,
+      "seed": 29240117,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        2
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          162,
+          116,
+          125,
+          80,
+          7,
+          62,
+          75,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 235,
+      "seed": 29240117,
+      "new_exact_deck": false,
+      "source": [
+        "194951",
+        2
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          162,
+          116,
+          125,
+          80,
+          7,
+          62,
+          75,
+          33
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 236,
+      "seed": 29240118,
+      "new_exact_deck": true,
+      "source": [
+        "130938",
+        1
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          151,
+          120,
+          163,
+          90,
+          19,
+          21,
+          3,
+          99
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 237,
+      "seed": 29240118,
+      "new_exact_deck": true,
+      "source": [
+        "130938",
+        1
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          151,
+          120,
+          163,
+          90,
+          19,
+          21,
+          3,
+          99
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    },
+    {
+      "id": 238,
+      "seed": 29240119,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        3
+      ],
+      "spec": {
+        "kind": "clone",
+        "name": "clone",
+        "deck": [
+          126,
+          120,
+          129,
+          101,
+          52,
+          24,
+          86,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "ckpt": "checkpoints/clone_all3j_ep5.pth",
+        "temp": 1.0,
+        "when_bias": 0.2
+      }
+    },
+    {
+      "id": 239,
+      "seed": 29240119,
+      "new_exact_deck": false,
+      "source": [
+        "201823",
+        3
+      ],
+      "spec": {
+        "kind": "teacher",
+        "name": "teacher",
+        "deck": [
+          126,
+          120,
+          129,
+          101,
+          52,
+          24,
+          86,
+          32
+        ],
+        "ghost": null,
+        "level": [
+          11,
+          11
+        ],
+        "start_tick": 0,
+        "build_answer": 1.0,
+        "rung": 10,
+        "build_reserve": true
+      }
+    }
+  ]
+}

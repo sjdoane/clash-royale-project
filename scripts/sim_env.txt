@@ -1,0 +1,12 @@
+CR_AFFORD_LEAD=1
+CR_IMIT_FIX=1,1,1,1
+CR_POCKET_MASK=1
+CR_POCKET_TABLE=verified
+CR_POCKET_TEACHER=1
+CR_POCKET_TEACHER_TILES=people
+PYTHONDONTWRITEBYTECODE=1
+PYTHONPATH=@ROOT@/training/fix/site
+PYTHONUNBUFFERED=1
+CR_ENGINE=@ROOT@/engine
+CR_P0088=tornado,jump,log,turret,king,speed,bankrows,stomp,jumpcol,pocketcells,kingpath,jumpedge,walklegs,hogspeed,cloakboard,bushboard,bushpop,evogb,ghostsplash,ghostcloak,egreflect,eqbuilding,skbarrel,kingback,logreal,towerreach,areasize,balloonfuse,jumpbridge,evobarrage
+BLD_TABLE=training/bld_pull_gen2n.json

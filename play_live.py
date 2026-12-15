@@ -9,7 +9,7 @@ checks first and keeps everything a run produces, including a recording of every
 frame perception saw, so a run can be audited afterwards:
 
     python play_live.py                       # dry run: watch and decide, no taps
-    python play_live.py --act                 # place real cards (asks first)
+    python play_live.py --act                 # place real cards
     python play_live.py --act --seconds 300
     python play_live.py --replay runs/live/rec_dry1 --replay-from 650 --seconds 60
                                               # no phone: recorded frames, never taps
@@ -55,15 +55,10 @@ Preflight (any failure stops the run before a frame is read):
     3. driver path: the detector weights and the side-car's interpreter exist
     4. exactly one device over adb (BlueStacks lists itself twice; deduped)
     5. the device is 1080x1920, the size the actuator's tap mapping assumes
-    6. a screenshot is saved to the run directory
 
-With --act it then shows that screenshot and asks you to confirm the
-opponent is a Training Camp "Trainer" (or a friend in a Friendly Battle who
-agreed to it). Nothing is tapped until you type "yes". --replay never taps
-and refuses --act.
+With --act the loop starts immediately after preflight. --replay refuses --act.
 
 Everything lands in runs/live/<timestamp>/:
-    start.png          the screen at launch (+ start_frame.png, what the bot sees)
     live.log           the loop's full output, errors and tracebacks included
     placements.jsonl   one line per issued placement (--confirm-log)
     run.json           checkpoint, sha256, device, args, command, exit code
@@ -127,7 +122,10 @@ DET_R3 = REPO / "data" / "det" / "runs" / "r3" / "weights" / "best.pt"
 # Round 5 (2026-11-23): round 3 fine-tuned on our own live matches, a copy of
 # runs/det_r5_pod_live2/live/weights/last.pt, same 198 classes. Default since 2026-11-23.
 DET_R5 = REPO / "data" / "det" / "runs" / "r5" / "weights" / "best.pt"
-DEFAULT_DET = DET_R5
+# Round 6 (2026-11-27): r5 fine-tuned further (slot 180 mirror -> three-musketeers, Hero Mini PEKKA, Electro Giant),
+# 198 classes in classes_round2.json order. Default since 2026-11-27; revert: DEFAULT_DET = DET_R5. LIVE.md "Why r6".
+DET_R6 = REPO / "data" / "det" / "runs" / "r6" / "weights" / "best.pt"
+DEFAULT_DET = DET_R6
 SIDECAR_PYTHON = REPO / ".venv-det" / "bin" / "python"
 SCREEN = (1080, 1920)
 IOS_GEOMETRY = REPO / "ios" / "geometry.json"
@@ -291,7 +289,7 @@ def check_replay(frames: Path, start: int, dest: Path) -> int:
     files = sorted(frames.glob("f*.jpg"))
     if len(files) <= start:
         fail(f"{frames} has {len(files)} f*.jpg frames; --replay-from {start} leaves none")
-    shutil.copy2(files[start], dest.with_name("start_frame.jpg"))
+    shutil.copy2(files[start], dest)
     print(f"replay: {len(files) - start} frames from {files[start].name} in {frames} "
           "(no phone, no taps)")
     return len(files) - start
@@ -332,24 +330,13 @@ def check_screen(adb: str, serial: str) -> None:
     print(f"device: {serial}, {w}x{h}")
 
 
-def screenshot(adb: str, serial: str, dest: Path) -> None:
-    png = subprocess.run([adb, "-s", serial, "exec-out", "screencap", "-p"],
-                         capture_output=True, timeout=15).stdout
-    if not png.startswith(b"\x89PNG"):
-        fail("screencap returned no PNG")
-    dest.write_bytes(png)
-    print(f"screenshot: {dest}")
-
-
-def check_iphone(url: str, geometry: Path, dest: Path) -> None:
+def check_iphone(url: str, geometry: Path) -> None:
     sys.path[:0] = [str(ENGINE / "perception")]
-    import cv2
-    import numpy as np
     from capture.wda import IosGeometry, WdaClient, WdaError
     client = WdaClient(url, timeout=10)
     try:
         st = client.status()
-        png = client.screenshot_png()
+        width, height = client.window_size()
     except WdaError as exc:
         fail(f"{exc}\n  see ios/SETUP.md (start WDA, then `iproxy 8100 8100`)")
     ios = st.get("os", {})
@@ -359,23 +346,18 @@ def check_iphone(url: str, geometry: Path, dest: Path) -> None:
              "cd engine/perception && ../../.venv/bin/python tools/calibrate_ios.py "
              f"--out {geometry}")
     geo = IosGeometry.load(geometry)
-    shot = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
     try:
-        frame = geo.frame(shot)
+        geo.maps((round(height * geo.scale), round(width * geo.scale)))
     except WdaError as exc:
         fail(f"{exc}; the screen changed size or orientation. Re-run calibrate_ios.py")
-    dest.write_bytes(png)
-    cv2.imwrite(str(dest.with_name("start_frame.png")), frame)
-    print(f"screenshot: {dest} (+ start_frame.png, what the bot sees)")
 
 
-MIRROR_SHOT_FLAG = "--mirror-shot"      # internal: run mirror_shot() and exit
+MIRROR_CHECK_FLAG = "--mirror-check"
 
 
-def mirror_shot(geometry: Path, dest: Path) -> int:
-    """The window capture half of check_mirror. Runs in its own process."""
+def mirror_preflight(geometry: Path) -> int:
+    """Check permissions and window geometry without capturing a frame."""
     sys.path[:0] = [str(ENGINE / "perception")]
-    import cv2
     from capture.mirror import MirrorError, MirrorWindow
     from capture.wda import IosGeometry, WdaError
     perms = MirrorWindow.permissions()
@@ -387,62 +369,36 @@ def mirror_shot(geometry: Path, dest: Path) -> int:
         return 1
     try:
         win = MirrorWindow()
-        shot = win.capture()
     except MirrorError as exc:
         print(exc)
         return 1
     print(f"device: iPhone Mirroring window at {win.bounds}")
     try:
-        frame = IosGeometry.load(geometry).frame(shot)
+        geo = IosGeometry.load(geometry)
+        width, height = win.bounds[2:]
+        geo.maps((round(height * geo.scale), round(width * geo.scale)))
     except WdaError as exc:
         print(f"{exc}; the window was resized. Re-run calibrate_ios.py --mirror")
         return 1
-    cv2.imwrite(str(dest), shot)
-    cv2.imwrite(str(dest.with_name("start_frame.png")), frame)
-    print(f"screenshot: {dest} (+ start_frame.png, what the bot sees)")
     return 0
 
 
-def check_mirror(geometry: Path, dest: Path) -> None:
-    """Preflight for iPhone Mirroring, with the capture done by a helper process.
-
-    The launcher must never capture the window itself. Measured on macOS 26.6.2
-    (2026-11-20): once a process has called CGWindowListCreateImage, the same
-    call hangs for good in any child it starts afterwards, so the driver sat on
-    its first frame, recorded nothing and placed nothing. A helper that has
-    exited does not affect the driver.
-    """
+def check_mirror(geometry: Path) -> None:
+    """Check the live window in an isolated process before starting the driver."""
     if not geometry.is_file():
         fail(f"no geometry at {geometry}. During a Training Camp battle run:\n  "
              "cd engine/perception && ../../.venv/bin/python tools/calibrate_ios.py "
              f"--mirror --out {geometry}")
     try:
         out = subprocess.run(
-            [sys.executable, str(Path(__file__).resolve()), MIRROR_SHOT_FLAG,
-             str(geometry), str(dest)],
+            [sys.executable, str(Path(__file__).resolve()), MIRROR_CHECK_FLAG, str(geometry)],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
     except subprocess.TimeoutExpired:
-        fail("the iPhone Mirroring window did not capture within 30 s. Quit and "
+        fail("the iPhone Mirroring window did not respond within 30 s. Quit and "
              "reopen the terminal and the iPhone Mirroring app, then try again")
     if out.returncode:
         fail(out.stdout.strip() or f"mirror preflight failed (exit {out.returncode})")
     print(out.stdout, end="")
-
-
-def confirm_opponent(shot: Path) -> None:
-    if sys.platform == "darwin":
-        subprocess.run(["open", str(shot)])
-    print()
-    print("Before any card is placed, look at the screenshot (just opened).")
-    print("Real-player modes (ladder, Classic/Grand Challenges, 2v2 with")
-    print("randoms) are not supported: Supercell's ToS bans bots there, and it")
-    print("risks this account. Training Camp, or a Friendly Battle with a")
-    print("teammate who agreed, only.")
-    answer = input('Is the opponent a Training Camp "Trainer" (or an agreed '
-                   'friendly)? type yes: ')
-    if answer.strip().lower() != "yes":
-        print("not confirmed; nothing was tapped")
-        sys.exit(1)
 
 
 def driver_temp(args, arch: str = "v1") -> float:
@@ -479,6 +435,8 @@ def build_cmd(args, run_dir: Path, capture: list, checkpoint: Path, arch: str = 
         drv += ["--tactical-officer", "--solvency-gate"]
     if args.record:
         drv.append("--record")
+        if args.live_view:
+            drv.append("--record-board")
         if args.record_every != 1:
             drv += ["--record-every", str(args.record_every)]
     if args.replay is not None:
@@ -534,6 +492,7 @@ def parse_args(argv=None):
     ap.add_argument("--replay-realtime", action="store_true",
                     help="--replay: one board per recorded frame at the recording's "
                          "4 fps (default: each frame four times, at loop speed)")
+    ap.add_argument("--live-view", action="store_true", help="show the recorded game and policy board side by side on macOS")
     ap.add_argument("--video", action=argparse.BooleanOptionalAction, default=True,
                     help="after the run, render runs/live/<ts>/match_sbs.mp4: the game with "
                          "detector boxes beside the policy's board (live_ppo/match_video.py); "
@@ -545,14 +504,15 @@ def parse_args(argv=None):
         args.checkpoint = STOCK_CKPT if args.stock else DRIVER_CKPT
     extra = shlex.split(args.driver_flags)
     if "--" in extra or any(f.split("=")[0] in ("--act", "--ensure-match") for f in extra):
-        # the driver hands flags it does not know to the loop, so these would
-        # reach it without the confirmation below
+        # Actuation is selected by the top-level launcher flag.
         ap.error("--driver-flags takes driver.py flags only; --act is play_live's own flag")
     if args.replay is not None:
         if args.act:
             ap.error("--replay never taps: drop --act")
         if args.stock or args.device != "mirror":
             ap.error("--replay runs through the driver's mirror path: no --stock, no --device")
+    if args.live_view and (args.stock or not args.record or sys.platform != "darwin"):
+        ap.error("--live-view requires the recording driver on macOS")
     if args.stock and extra:
         ap.error("--driver-flags does nothing with --stock")
     if args.device == "android" and not args.stock:
@@ -581,27 +541,23 @@ def main() -> int:
 
     run_dir = REPO / "runs" / "live" / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     run_dir.mkdir(parents=True)
-    shot = run_dir / "start.png"
     if args.replay is not None:
         serial = f"replay:{args.replay.resolve()}"
-        check_replay(args.replay.resolve(), args.replay_from, shot)
+        check_replay(args.replay.resolve(), args.replay_from, run_dir / "start_frame.jpg")
         if not args.geometry.is_file():
             fail(f"no geometry at {args.geometry} (the loop loads it even for a replay)")
         capture = ["--capture", "mirror", "--ios-geometry", str(args.geometry.resolve())]
     elif args.device == "mirror":
         serial = "iphone-mirroring"
-        check_mirror(args.geometry.resolve(), shot)
+        check_mirror(args.geometry.resolve())
         capture = ["--capture", "mirror", "--ios-geometry", str(args.geometry.resolve())]
     elif iphone:
         serial = "iphone"
-        check_iphone(args.wda_url, args.geometry.resolve(), shot)
+        check_iphone(args.wda_url, args.geometry.resolve())
         capture = ["--capture", "wda", "--wda-url", args.wda_url,
                    "--ios-geometry", str(args.geometry.resolve())]
     else:
-        screenshot(adb, serial, shot)
         capture = ["--capture", "adb"]
-    if args.act:
-        confirm_opponent(shot)
 
     cmd = build_cmd(args, run_dir, capture, args.checkpoint.resolve(), arch=ckpt["arch"])
     meta = {"started": dt.datetime.now().isoformat(timespec="seconds"),
@@ -622,7 +578,11 @@ def main() -> int:
         proc = subprocess.Popen(cmd, cwd=LOOP.parent.parent, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True)
+        viewer = None
         try:
+            if args.live_view:
+                viewer = subprocess.Popen([sys.executable, str(REPO / "live_ppo/live_view.py"), str(run_dir)],
+                                          start_new_session=True)
             for line in proc.stdout:
                 sys.stdout.write(line)
                 log.write(line)
@@ -638,6 +598,10 @@ def main() -> int:
             except (KeyboardInterrupt, subprocess.TimeoutExpired):
                 proc.terminate()
                 code = proc.wait()
+        finally:
+            if viewer is not None and viewer.poll() is None:
+                viewer.terminate()
+                viewer.wait()
 
     placements = run_dir / "placements.jsonl"
     n = sum(1 for _ in placements.open()) if placements.exists() else 0
@@ -677,6 +641,6 @@ def render_video(run_dir: Path) -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == [MIRROR_SHOT_FLAG]:
-        sys.exit(mirror_shot(Path(sys.argv[2]), Path(sys.argv[3])))
+    if sys.argv[1:2] == [MIRROR_CHECK_FLAG]:
+        sys.exit(mirror_preflight(Path(sys.argv[2])))
     sys.exit(main())

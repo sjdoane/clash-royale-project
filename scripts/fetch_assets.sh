@@ -1,21 +1,33 @@
 #!/bin/bash
-# Download the trained models (and the small deck file) from the private release
-# sjdoane/clash-royale-project-assets. Needs the GitHub CLI signed in (gh auth login)
-# with access to that repo: ask Sam for an invite.
+# Download the trained models from the GitHub release of this repository (public, no sign-in needed)
+# and put them where the code looks for them. Each file is checked against its SHA-256.
 #
-#   scripts/fetch_assets.sh            # everything (~120 MB)
-#   scripts/fetch_assets.sh --no-det   # skip the 50 MB detector (only needed for live play)
+#   scripts/fetch_assets.sh            # everything (about 115 MB)
+#   scripts/fetch_assets.sh --no-det   # skip the 52 MB detector (only needed for live play)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-REPO=sjdoane/clash-royale-project-assets
-TAG=${ASSETS_TAG:-v1}
-command -v gh >/dev/null || { echo "install the GitHub CLI first: brew install gh && gh auth login"; exit 1; }
-mkdir -p checkpoints data/decks data/det/runs/r3/weights
-get() { [ -s "$2" ] && { echo "have $2"; return; }; gh release download "$TAG" -R "$REPO" -p "$1" -O "$2" && echo "got  $2"; }
-get ppo_latest.pth      checkpoints/ppo_latest.pth       # PPO policy, newest snapshot (sim win rate 65 %)
-get ppo_ep0121202.pth   checkpoints/ppo_ep0121202.pth    # the snapshot used in the live sessions
-get bc_init.pth         checkpoints/bc_init.pth          # behaviour clone of Hog 2.6 players: PPO starts here
-get bc_clone_any.pth    checkpoints/bc_clone_any.pth     # behaviour clone of all players: a PPO opponent
-get meta_api_pool.json  data/decks/meta_api_pool.json    # current ladder decks (official API, 2026-11-18)
-[ "${1:-}" = "--no-det" ] || get detector_r3.pt data/det/runs/r3/weights/best.pt   # YOLOv8 unit detector
-echo "done. Try: .venv/bin/python play_sim.py"
+REPO=${ASSETS_REPO:-sjdoane/clash-royale-project}     # GitHub repository that holds the release
+TAG=${ASSETS_TAG:-v3}
+BASE="https://github.com/$REPO/releases/download/$TAG"
+command -v curl >/dev/null || { echo "fetch_assets.sh: curl not found" >&2; exit 1; }
+if command -v shasum >/dev/null; then SHA="shasum -a 256"; else SHA=sha256sum; fi
+
+# release file                  sha256                                                            destination
+ASSETS="
+final_ep0686969.pth  06e10c1f6a6521bcd4f01fd28e88db90b56e29ed90928b43d9e496af3aad0e67   checkpoints/final/ep0686969.pth
+demo_final.pth       f1ec3c2f356801b7f8c073914222a1e8306270504e9257c7a290cdc58832a685    checkpoints/demo_final.pth
+il_g3j_L13_ep4.pth   4e1abcc3eb59d6fe453433206c0aa135caf68f0a29b2e80e07c3342cd83b5d39      checkpoints/il_g3j_L13_ep4.pth
+clone_all3j_ep5.pth  60938004b9f464722f6dd22080eddeb57bcc66c6fac349e63d20edb9c50dc3be   checkpoints/clone_all3j_ep5.pth
+detector_r6.pt       54b62188709c592c9c92ad24bb0a91f4f06c21f40a7593764bb122173a96aae0     data/det/runs/r6/weights/best.pt
+"
+echo "$ASSETS" | while read -r name sum dest; do
+    [ -z "$name" ] && continue
+    [ "$name" = detector_r6.pt ] && [ "${1:-}" = "--no-det" ] && continue
+    if [ -s "$dest" ] && [ "$($SHA "$dest" | cut -d' ' -f1)" = "$sum" ]; then echo "have $dest"; continue; fi
+    mkdir -p "$(dirname "$dest")"
+    curl -fL --retry 3 -o "$dest.part" "$BASE/$name"
+    got=$($SHA "$dest.part" | cut -d' ' -f1)
+    if [ "$got" != "$sum" ]; then rm -f "$dest.part"; echo "fetch_assets.sh: $name: SHA-256 $got, expected $sum" >&2; exit 1; fi
+    mv "$dest.part" "$dest"; echo "got  $dest"
+done
+echo "done. Next: scripts/sim_env.sh .venv/bin/python -m evals.panel --checkpoint checkpoints/final/ep0686969.pth --out result.json"

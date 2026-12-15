@@ -209,6 +209,16 @@ ap.add_argument("--leak-floor", type=float, default=None,
                      "holds with P(no-op) ~0.9 on a full bar when the opponent is passive, in the "
                      "sim too. 0 or >10 disables. Default 10; for a v3 checkpoint the default is "
                      "off, and a value forces its WHEN coin to 'play' instead")
+ap.add_argument("--forced-lane", action="store_true",
+                help="v3 with --leak-floor only (2026-11-27 livefix): on a decision the leak floor "
+                     "FORCED, restrict the tile to one side (live_ppo/forced_lane.py). Threat = an "
+                     "enemy unit on our half or in the river (enemy count channel, rows 0-17); side "
+                     "= the lane (x < 8.5 left) of the threat nearest its lane's Princess Tower; "
+                     "cells = that lane's half on rows 0-17; no threat: behind the King (rows 0-2, "
+                     "x 5-12). ANDed with the drawn card's legal and tappable cells, the net's own "
+                     "placement logits sampled over the rest; nothing left = unrestricted. Card, "
+                     "WHEN coin and unforced decisions unchanged. Logged as v3.forced_lane. Off: "
+                     "nothing is installed (bit-identical)")
 ap.add_argument("--overlay-every", type=int, default=1)
 ap.add_argument("--hand", choices=("screen", "tracker"), default="screen",
                 help="hand fed to the policy and used for taps: the per-frame screen read "
@@ -329,6 +339,8 @@ ap.add_argument("--record", action="store_true",
 ap.add_argument("--record-every", type=int, default=1, metavar="N",
                 help="--record: save every Nth in-game frame (default 1 = all); the index "
                      "still has a row for every frame")
+ap.add_argument("--record-board", action="store_true",
+                help="with --record, save the tracked board for each saved battle frame for the live viewer")
 ap.add_argument("--levels", default=None, metavar="OC,OT,PC,PT",
                 help="gen-2 engines only (engine item 44): own card, own tower, opponent card, "
                      "opponent tower level for the observation's level section, e.g. 11,11,15,15 "
@@ -363,6 +375,15 @@ ap.add_argument("--afford-project", action="store_true",
                      "fraction of a second short. Only for a checkpoint trained with the rule. Refuses "
                      "--solvency-gate; PlayWatch waits 1.3 s longer for the slot to empty; logs E_view, "
                      "MULT, P, cost per decision (perception.jsonl 'afford') and RUN/afford.json")
+ap.add_argument("--pending-spend", action="store_true",
+                help="DEFAULT OFF. Our own spend the HUD digit does not show yet "
+                     "(live_ppo/pending_spend.py; runs/live_1128/LIVE_FIX_PENDING_SPEND.md): after a "
+                     "play (or a Hero ability press) of cost c, the policy's elixir is the reading minus c "
+                     "until the digit has fallen at least c-1 below what it would be without that play "
+                     "(regeneration and our other drops counted) on 2 boards in a row, or 2.5 s pass, or "
+                     "the play's tracker says it failed. Replaces PlayWatch.owed() (+ the ability's) in "
+                     "the observation's elixir and so in the afford mask, --afford-project and "
+                     "--leak-floor; never below 0; each change logged ('pending spend: ...')")
 ours, loop_args = ap.parse_known_args()
 _OPP_RULE_ON = [x.strip() for x in ours.opp_rules.split(",") if x.strip()]
 for _r in _OPP_RULE_ON:
@@ -588,6 +609,7 @@ _INFLIGHT = {"slots": {}, "applied": []}   # slots holding a card already on its
 # default is needed; without --checkpoint (state_pipeline) nothing is read and every
 # default is the old one.
 import policy_v3  # noqa: E402
+import forced_lane  # noqa: E402  (--forced-lane; pure numpy)
 
 _CK = {}
 
@@ -683,6 +705,7 @@ class Recorder:
         self.pending = 0
         self.idx = open(self.dir / "frames.jsonl", "a", buffering=1)
         self.dets_f = open(run / "raw.yolo.jsonl", "a", buffering=1)
+        self.boards_f = open(run / "tracked_board.jsonl", "a", buffering=1) if ours.record_board else None
         self.epoch_off = time.time() - time.perf_counter()   # perf_counter s -> unix s
         self.seq = self.n_in = self.saved = self.saved_in = self.dropped = self.bytes = 0
         self.last_in_ms = self.last_menu_ms = None
@@ -743,6 +766,9 @@ class Recorder:
                 if kind == "d":
                     self.dets_f.write(json.dumps(row) + "\n")
                     continue
+                if kind == "board":
+                    self.boards_f.write(json.dumps(row, separators=(",", ":")) + "\n")
+                    continue
                 if payload is not None:
                     if not isinstance(payload, (bytes, bytearray)):
                         payload = encode_jpeg(np.ascontiguousarray(payload[:, :, ::-1]))
@@ -783,6 +809,8 @@ class Recorder:
             "source": "driver.py --record"}, indent=0))
         self.idx.close()
         self.dets_f.close()
+        if self.boards_f is not None:
+            self.boards_f.close()
         print(f"recording: {self.saved} frames ({self.saved_in} in-game at {fps:.1f} fps over {span:.0f} s) "
               f"of {self.seq} seen, {self.bytes / 1e6:.0f} MB, {self.dropped} dropped -> {self.dir}")
 
@@ -1225,6 +1253,34 @@ if PLAYS is not None:
     else:
         _ELW.ElixirLedger.unconfirmed_cost = property(lambda self: PLAYS.owed())
 
+if ours.pending_spend:
+    # PlayWatch.owed() stops subtracting a play once one board shows the bar down by
+    # cost - 1; the HUD's drop animation flashes the digit to 0 for one frame, so a play
+    # was "paid" while the digit still showed the old value for 0.2-0.4 s and a second
+    # card went out on elixir already spent (7 of the 9 plays that never landed in live
+    # 20261128-032831). PendingSpend needs the drop on 2 boards in a row, counted
+    # against the regeneration since the play. PlayWatch still says landed / failed.
+    if PLAYS is None:
+        raise SystemExit("--pending-spend needs PlayWatch (it says when a placement failed); "
+                         "drop --no-play-watch")
+    import pending_spend  # noqa: E402
+    import elixir_estimate  # noqa: E402
+    PENDING = pending_spend.PendingSpend(log=lambda m: print(m, flush=True))
+    _PEND_ABIL = ABIL is not None and _ABIL["mode"] == "tap"
+
+    def _pending_spends():
+        """(key, issue time, cost, label, failed) of our recent card plays and ability presses."""
+        out = [(("card", p.i), p.t, p.cost, p.card, p.state == "failed") for p in PLAYS.plays[-12:]]
+        if _PEND_ABIL:
+            out += [(("ability", pr.i), pr.t, pr.cost, "ability", pr.state == "failed")
+                    for pr in ABIL.presses[-4:]]
+        return out
+
+    _ELW.ElixirLedger.unconfirmed_cost = property(lambda self: PENDING.owed(_pending_spends()))
+    print(f"pending spend: ON (a spend is owed until the HUD shows it on {PENDING.confirm} boards in a "
+          f"row, at most {PENDING.timeout_s:g} s; ability presses {'included' if _PEND_ABIL else 'not sent'})",
+          flush=True)
+
 if ours.hand == "screen":
     # The actuator taps the physical slot, so the hand the policy picks from must be
     # the hand on screen. The FIFO tracker matched the screen on 27/102 frames in the
@@ -1514,6 +1570,8 @@ def _new_match():
     if ABIL is not None:
         ABIL_BTN.reset()
         ABIL.reset()
+    if ours.pending_spend:
+        PENDING.reset()
 
 
 def _opp_seconds(match_s, wall_s):
@@ -1546,9 +1604,17 @@ def _seconds(state, wall_ms):
     return 0.0
 
 
+_batch = None
+if ACT and os.environ.get("CR_LIVE_BATCH_READY") == "1":
+    from batch_play import BatchPlay
+    _batch = BatchPlay(REPO)
+
+
 def bgs(state, frame, small, **kw):
     secs = _seconds(state, kw.get("wall_time_ms", 0.0))
     in_game = state.screen.name == "in_game"
+    if _batch is not None:
+        _batch.update(in_game, _ABIL.get("actuator"))
     fi = kw.get("frame_index", 0)
     hud = {}
     bgr = np.ascontiguousarray(frame[:, :, ::-1]) if in_game else None
@@ -1788,9 +1854,27 @@ def bgs(state, frame, small, **kw):
     if in_game:
         t0 = _W.get("t0")
         cap = None if t0 is None else t0 + kw.get("wall_time_ms", 0.0) / 1000.0
+        if REC is not None and REC.boards_f is not None and jpeg is not None:
+            # Snapshot the final tracker output. The recorder thread handles JSON and disk I/O.
+            board = {"frame": int(fi), "match": _match["id"],
+                     "units": [{"cls": u.unit_name, "side": u.team, "tile": (u.tile_x, u.tile_y)}
+                               for u in gs.units],
+                     "towers": {k: _tw(getattr(gs, k)) for k in TOWER_KEYS},
+                     "elixir": float(gs.my_elixir), "seconds_elapsed_fed": float(gs.seconds_elapsed),
+                     "hud": {"clock": hud.get("clock")}}
+            REC.q.put(("board", board, None))
+        hud["match"] = _match["id"]
         if PLAYS is not None:
             PLAYS.frame(time.perf_counter() if cap is None else cap,
                         [c.name for c in state.cards[1:5]], float(state.numbers.elixir.number))
+        if ours.pending_spend:
+            # gs.my_elixir is still the estimate (or the reading) here: mvp_loop takes
+            # the owed off it after this function returns
+            _owed = PENDING.board(time.perf_counter() if cap is None else cap,
+                                  float(state.numbers.elixir.number), float(gs.my_elixir),
+                                  mult=elixir_estimate.multiplier(float(match_s)), spends=_pending_spends())
+            hud["pending_spend"] = {"owed": round(_owed, 2), "pending": PENDING.pending(),
+                                    "playwatch_owed": round(PLAYS.owed(), 2)}
         lat("board", fi=fi, cap=cap, proc=time.perf_counter(),
             hand=[c.name for c in state.cards[1:5]],
             elixir=float(state.numbers.elixir.number),
@@ -2176,6 +2260,33 @@ class _PocketLegal(dict):
         return base | (table[st, cid] & ~closed[cid]).unsqueeze(0).to(base.device)
 
 
+#: --forced-lane (live_ppo/forced_lane.py): the region of the forced decision being drawn, set by
+#: PPOPolicy.decide around super().decide() and cleared in its finally; None = no restriction.
+_FL = {"region": None, "info": None}
+FORCED_LANE = None        # forced_lane.Layout when --forced-lane is on
+
+
+class _ForcedLaneLegal(dict):
+    """Outermost wrapper of the live loop's third mask (mvp_loop._legal_by_card, after the pocket
+    wrapper), installed only with --forced-lane. While _FL["region"] is set (a --leak-floor forced
+    decision), a card's legal cells are ANDed with it; if that leaves none, the card keeps its own."""
+
+    def __init__(self, inner):
+        super().__init__(inner)
+        self.inner = inner
+
+    def get(self, k, default=None):
+        base = self.inner.get(k, default)
+        reg = _FL["region"]
+        if base is None or reg is None:
+            return base
+        m, fell_back = forced_lane.restrict(base, reg.to(base.device))
+        if _FL["info"] is not None:
+            _FL["info"]["fallback"] = fell_back
+            _FL["info"]["cells_left"] = int(m.sum())
+        return m
+
+
 def _pocket_lanes(card_id, tile):
     """Lane bits whose pocket holds this cell for this (training-id) card."""
     net = POCKET_G.net
@@ -2260,6 +2371,16 @@ class PPOPolicy(L.NeuralPolicy):
             POCKET_G.net, POCKET_G.classify = self.net, _pocket_lanes
             _PocketLegal.net = self.net
             self._legal_by_card = _PocketLegal(self._legal_by_card)
+        if ours.forced_lane:
+            global FORCED_LANE
+            FORCED_LANE = forced_lane.layout_from_engine()
+            self._legal_by_card = _ForcedLaneLegal(self._legal_by_card)
+            fl_ok = v3 and 0 < (self.set["leak_floor"] or 0) <= 10
+            print(f"forced lane: ON (live_ppo/forced_lane.py; threat rows y < {FORCED_LANE.river_y_end:g}, "
+                  f"centre x {FORCED_LANE.center_x:g}, Princess Towers {FORCED_LANE.princess_left} / "
+                  f"{FORCED_LANE.princess_right}, behind the King y < {FORCED_LANE.king[1]:g}, "
+                  f"|x - {FORCED_LANE.center_x:g}| <= {forced_lane.KING_HALF_SPAN:g})"
+                  + ("" if fl_ok else " -- NO EFFECT: it acts only on a v3 --leak-floor forced decision"))
         if ours.afford_project:
             # Innermost wrapper (the empty-slot, pocket and leak-floor masks stay around it):
             # cost <= E_view becomes cost <= P (AFFORD_RULE.txt s1); the no-op column is the base's.
@@ -2424,11 +2545,29 @@ class PPOPolicy(L.NeuralPolicy):
                 logits, *_ = self.net.step_lstm_and_card(feats, (hx, cx), mask)
                 probs = torch.softmax(logits, -1)[0].tolist()
         t_dec = time.perf_counter()
+        if forced and FORCED_LANE is not None:
+            lane, thr, dist = forced_lane.choose(obs[0].detach().cpu().numpy(), FORCED_LANE)
+            if lane == "K" and not forced_lane.RESTRICT_NO_THREAT:
+                # 2026-11-27 coordinator: with no threat the policy keeps its own placement (a forced Log or
+                # Hog behind the King would be wasted); only a threatened lane restricts the tile.
+                _FL["info"] = {"lane": lane, "threat": None, "threat_dist": dist, "region_cells": None,
+                               "fallback": None, "cells_left": None, "unrestricted": True}
+            else:
+                tap = self._tappable_cells
+                reg = torch.from_numpy(forced_lane.region(lane, FORCED_LANE)[:tap.shape[1]]).unsqueeze(0) & tap
+                _FL["region"] = reg
+                _FL["info"] = {"lane": lane, "threat": list(thr) if thr else None, "threat_dist": dist,
+                               "region_cells": int(reg.sum()), "fallback": None, "cells_left": None}
         try:
             d = super().decide(gs, ready, now)
         finally:
             if forced:
                 self.net.set_sampling(**self._knobs)
+            _FL["region"] = None
+        if _FL["info"] is not None:
+            if v3 is not None:
+                v3["forced_lane"] = _FL["info"]
+            _FL["info"] = None
         if d.slot is not None:
             card = _cname(gs.my_hand[d.slot]) if d.slot < len(gs.my_hand) else None
             _LAST_DECIDE[int(d.slot)] = (card, tuple(d.tile))
@@ -2534,6 +2673,9 @@ elif _SAMPLING["patch"] == "tempered":
 
 
 # ----------------------------------------------------------------- logging/overlay
+TOWER_KEYS = ("own_king", "own_princess_left", "own_princess_right",
+              "opp_king", "opp_princess_left", "opp_princess_right")
+
 def _tw(t):
     return {"f": round(float(t.hp_fraction), 3), "m": bool(t.hp_measured), "dead": bool(t.destroyed)}
 
@@ -2572,8 +2714,7 @@ def log_decision(gs, d, probs, obs, age=0.0, v3=None):
         "elixir_raw": float(state.numbers.elixir.number) if state else None,
         "elixir": round(float(gs.my_elixir), 2), "spent": round(float(gs.my_elixir_spent), 1),
         "seconds_elapsed_fed": round(float(gs.seconds_elapsed), 1), "since_match_start": round(secs, 1),
-        "towers": {k: _tw(getattr(gs, k)) for k in ("own_king", "own_princess_left", "own_princess_right",
-                                                     "opp_king", "opp_princess_left", "opp_princess_right")},
+        "towers": {k: _tw(getattr(gs, k)) for k in TOWER_KEYS},
         "units": units, "crbab": crbab, "yolo": ydets,
         "decision": {"slot": d.slot, "card": card, "tile": list(d.tile), "why": d.why},
         "p": [round(p, 3) for p in probs],
@@ -2755,6 +2896,9 @@ if __name__ == "__main__":
                       "\"THE GAME REFUSED IT\", \"issued plays never confirmed\" - under-count: "
                       "they miss units among other units and bar drops spread over two frames.)")
             (RUN / "plays.json").write_text(json.dumps(PLAYS.rows(), indent=1))
+        if ours.pending_spend:
+            print("\n" + PENDING.summary())
+            (RUN / "pending_spend.json").write_text(json.dumps(PENDING.stats, indent=1))
         if ours.afford_project:
             rows = PLAYS.rows() if PLAYS is not None else []
             used = set()
@@ -2789,4 +2933,7 @@ if __name__ == "__main__":
         if YOLO is not None and YOLO.ms:
             a = np.array(YOLO.ms)
             print(f"yolo side-car round trip: mean {a.mean():.0f} ms, p95 {np.percentile(a, 95):.0f} ms, n={len(a)}")
+    if _batch is not None and _batch.count and not _batch.finished:
+        print(f"[batch] Stopped early after {_batch.done}/{_batch.count} completed matches.", flush=True)
+        code = code or 1
     sys.exit(code)

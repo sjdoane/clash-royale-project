@@ -1,0 +1,29 @@
+#!/bin/bash
+cd "$(dirname "$0")" || exit 1
+count=""
+if [[ $# -gt 0 ]]; then
+    if [[ $# != 2 || $1 != --play || ! $2 =~ ^[1-9][0-9]{0,3}$ ]]; then
+        echo "Usage: ./live [--play NUMBER_OF_MATCHES]" >&2; exit 2
+    fi
+    count=$2
+fi
+export CR_LIVE_BATCH_READY=1
+lock=runs/live/.live_session.lock
+if [[ -n $count && -f $lock/batch-ready ]] && kill -0 "$(cat "$lock/pid")" 2>/dev/null; then
+    (set -C; echo "$count" > "$lock/request.$$") || exit 1
+    ln "$lock/request.$$" "$lock/batch-count"
+    rc=$?
+    rm "$lock/request.$$"
+    if [[ $rc != 0 ]]; then echo "A batch is already requested."; exit 1; fi
+    echo "Requested $count matches in the running session."; exit 0
+fi
+helper=build/live_tools/menu_text
+if [[ ! -x $helper || live_ppo/menu_text.swift -nt $helper ]]; then
+    mkdir -p build/live_tools && swiftc -O live_ppo/menu_text.swift -o "$helper" || exit 1
+fi
+export CR_LIVE_BATCH_COUNT=$count
+args=()
+if [[ -n $count ]]; then args+=(--seconds "$((count * 480 + 180))"); fi
+exec caffeinate -i ./live_ppo/live_session.sh --act --live-view "${args[@]}" \
+    --checkpoint checkpoints/final/ep0686969.pth \
+    --driver-flags="--loop-timestamps --ability tap --dump-obs --leak-floor 9.5 --elixir-est digit --tap-mode drag --pocket-mask --afford-project --forced-lane --pending-spend"

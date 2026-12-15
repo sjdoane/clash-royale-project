@@ -335,7 +335,7 @@ def load_policy_v3(path, ck=None, when_internal=True):
     net.set_sampling(when_internal=when_internal)
     info = {"path": path, "arch": "v3", "checkpoint_card_ids": int(meta["num_card_ids"]),
             "engine_card_ids": int(CE.NUM_CARD_IDS), "adapter": False, "obs_v2": True,
-            "obs_dim": int(meta["obs_dim"]), "decision_ticks": int(meta["decision_ticks"]),
+            "obs_dim": int(meta["obs_dim"]), "decision_ticks": meta["decision_ticks"],
             "lead": int(meta["lead"]), "names": meta["names"], "dataset": meta["dataset"],
             "dataset_fp": meta["dataset_fp"], "code_hash": meta["code_hash"], "cfg": meta["cfg"],
             "train": meta.get("train")}

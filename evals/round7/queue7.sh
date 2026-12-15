@@ -1,6 +1,6 @@
 # serial queue: round-7 probes (killed and retried if a live session starts), then the act-delay bridge evals
 cd $HOME/cr-robot
-S=/private/tmp/claude-501/-Users-samueldoane-cr-robot/40e94860-6611-4922-a6d8-a1b149e53030/scratchpad
+S=/tmp/cr-scratch
 live() { pgrep -f "python[0-9.]* [^ ]*play_live[.]py" >/dev/null; }
 quiet() { q=0; while [ $q -lt 30 ]; do if live; then q=0; else q=$((q+1)); fi; sleep 10; done; }
 probe() {   # name pooljson [seed]

@@ -8,7 +8,7 @@ import sys
 import numpy as np
 import pytest
 
-REPO = "/Users/samueldoane/cr-robot"
+REPO = str(__import__("pathlib").Path(__file__).resolve().parents[1])
 ENG = os.environ.get("CR_ENGINE") or REPO + "/build/gen2_k/engine"
 sys.path[:0] = [ENG + "/perception", ENG, ENG + "/python_ai", REPO + "/live_ppo"]
 from python_ai.models import perception_encoder as PE  # noqa: E402

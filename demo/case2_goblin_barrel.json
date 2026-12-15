@@ -1,0 +1,254 @@
+{
+ "about": "Case 2 of the simulator demo: one Goblin Barrel push from a live test match (2026-11-25), as card plays (engine tiles and ticks) and the board at the window start. No player data. start_hand is our elixir and hand read from the screen at 147.8 s.",
+ "id": "case2_goblin_barrel",
+ "t0": 143.38,
+ "t1": 174.38,
+ "t_play": 148.38,
+ "card": "Goblin Barrel",
+ "plays": [
+  {
+   "team": 1,
+   "cid": 64,
+   "x": 16.0,
+   "y": 24.0,
+   "tick": 1441,
+   "label": "Firecracker",
+   "t_first": 144.24
+  },
+  {
+   "team": 0,
+   "cid": 15,
+   "x": 1.0,
+   "y": 15.0,
+   "tick": 1449,
+   "label": "Hog Rider",
+   "t_tap_end": 143.715
+  },
+  {
+   "team": 1,
+   "cid": 109,
+   "x": 13.5,
+   "y": 7.0,
+   "tick": 1483,
+   "label": "Goblin Barrel",
+   "t_first": 148.38
+  },
+  {
+   "team": 0,
+   "cid": 33,
+   "x": 14.0,
+   "y": 4.0,
+   "tick": 1513,
+   "label": "The Log",
+   "t_tap_end": 150.107
+  },
+  {
+   "team": 0,
+   "cid": 40,
+   "x": 14.0,
+   "y": 8.0,
+   "tick": 1529,
+   "label": "Ice Golem",
+   "t_tap_end": 151.725
+  },
+  {
+   "team": 1,
+   "cid": 115,
+   "x": 3.1,
+   "y": 20.9,
+   "tick": 1535,
+   "label": "Mighty Miner",
+   "t_first": 153.59
+  },
+  {
+   "team": 0,
+   "cid": 129,
+   "x": 8.0,
+   "y": 9.0,
+   "tick": 1609,
+   "label": "Cannon",
+   "t_tap_end": 159.712
+  },
+  {
+   "team": 1,
+   "cid": 15,
+   "x": 13.0,
+   "y": 18.0,
+   "tick": 1617,
+   "label": "Hog Rider",
+   "t_first": 161.77
+  },
+  {
+   "team": 0,
+   "cid": 168,
+   "x": 17.0,
+   "y": 7.0,
+   "tick": 1635,
+   "label": "Musketeer",
+   "t_tap_end": 162.312
+  },
+  {
+   "team": 0,
+   "cid": 72,
+   "x": 16.0,
+   "y": 15.0,
+   "tick": 1651,
+   "label": "Ice Spirit",
+   "t_tap_end": 163.955
+  },
+  {
+   "team": 0,
+   "cid": 33,
+   "x": 12.0,
+   "y": 9.0,
+   "tick": 1667,
+   "label": "The Log",
+   "t_tap_end": 165.553
+  },
+  {
+   "team": 0,
+   "cid": 125,
+   "x": 8.0,
+   "y": 13.0,
+   "tick": 1683,
+   "label": "Skeletons",
+   "t_tap_end": 167.147
+  },
+  {
+   "team": 0,
+   "cid": 40,
+   "x": 9.0,
+   "y": 9.0,
+   "tick": 1721,
+   "label": "Ice Golem",
+   "t_tap_end": 170.902
+  },
+  {
+   "team": 1,
+   "cid": 64,
+   "x": 4.0,
+   "y": 25.3,
+   "tick": 1735,
+   "label": "Firecracker",
+   "t_first": 173.61
+  }
+ ],
+ "abilities": [],
+ "start": {
+  "towers": [
+   4760.0,
+   1601.0,
+   798.0,
+   4824.0,
+   1933.0,
+   515.0
+  ],
+  "king_awake": [
+   true,
+   false
+  ],
+  "units": [
+   {
+    "team": 0,
+    "cid": 6,
+    "x": 7.0,
+    "y": 10.0,
+    "hp": -1.0,
+    "deploy_ticks": 0,
+    "boxes": 1
+   },
+   {
+    "team": 0,
+    "cid": 40,
+    "x": 14.0,
+    "y": 24.0,
+    "hp": -1.0,
+    "deploy_ticks": 0,
+    "boxes": 1
+   },
+   {
+    "team": 0,
+    "cid": 25,
+    "x": 9.0,
+    "y": 13.0,
+    "hp": -1.0,
+    "deploy_ticks": 0,
+    "boxes": 1
+   },
+   {
+    "team": 0,
+    "cid": 24,
+    "x": 13.333333333333334,
+    "y": 10.333333333333334,
+    "hp": -1.0,
+    "deploy_ticks": 0,
+    "boxes": 1
+   },
+   {
+    "team": 0,
+    "cid": 72,
+    "x": 14.0,
+    "y": 9.0,
+    "hp": -1.0,
+    "deploy_ticks": 0,
+    "boxes": 1
+   },
+   {
+    "team": 1,
+    "cid": 115,
+    "x": 11.0,
+    "y": 13.0,
+    "hp": -1.0,
+    "deploy_ticks": 0,
+    "boxes": 1
+   },
+   {
+    "team": 1,
+    "cid": 57,
+    "x": 11.0,
+    "y": 25.0,
+    "hp": -1.0,
+    "deploy_ticks": 0,
+    "boxes": 1
+   }
+  ]
+ },
+ "filler": {
+  "0": [
+   125,
+   168,
+   129,
+   15,
+   40,
+   72,
+   33,
+   7
+  ],
+  "1": [
+   179,
+   115,
+   151,
+   109,
+   107,
+   15,
+   64,
+   33
+  ]
+ },
+ "level": 11,
+ "max_ticks": 3000,
+ "notes": [
+  "moved Firecracker team 1 (4.0,25.8) -> (4.0,25.3) d 0.5"
+ ],
+ "label": "fail",
+ "type": "bait",
+ "start_hand": {
+  "elixir": 3.2,
+  "hand": [
+   40,
+   7,
+   33,
+   168
+  ]
+ }
+}

@@ -1,0 +1,4 @@
+date 2026-11-29 21:00:11
+engine ./engine
+sw tornado,jump,log,turret,king,speed,bankrows,stomp,jumpcol,pocketcells,kingpath,jumpedge,walklegs,hogspeed,cloakboard,bushboard,bushpop,evogb,ghostsplash,ghostcloak,egreflect,eqbuilding,skbarrel,kingback,logreal,towerreach,areasize,balloonfuse,jumpbridge,evobarrage
+afford_lead 1

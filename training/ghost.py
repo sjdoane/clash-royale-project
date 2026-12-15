@@ -613,10 +613,33 @@ class GhostStore:
 _STORES = {}
 
 
+class LazyStore:
+    """A GhostStore that reads its files on first use (added for the public repository, 2026-12-14).
+
+    Every GhostEnv / PoolEnv builds a store at start-up, also when no episode replays a recorded
+    match (the fixed evaluation panel evals/panel, the simulator demo). The store is built from the
+    IL_Replay dataset, which is not shipped; with this proxy those runs work without it, and a run
+    that does replay a recorded match loads it at that point (or fails there, with the build hint).
+    timing / offset20 / start_elixir are constants of the timing and need no files. Nothing else
+    changes: the same GhostStore is built from the same files, only later."""
+
+    def __init__(self, path, timing):
+        self.path, self.timing = path, timing
+        self.offset20, self.start_elixir = TIMINGS[timing]
+        self._real = None
+
+    def __getattr__(self, name):
+        if name.startswith("__") or name == "_real":
+            raise AttributeError(name)
+        if self._real is None:
+            self._real = GhostStore(self.path, timing=self.timing)
+        return getattr(self._real, name)
+
+
 def get_store(path=None, timing=DEFAULT_TIMING):
     key = (path or os.environ.get("CR_GHOST_STORE") or STORE, timing)
     if key not in _STORES:
-        _STORES[key] = GhostStore(key[0], timing=timing)
+        _STORES[key] = LazyStore(key[0], timing)
     return _STORES[key]
 
 
@@ -1672,9 +1695,8 @@ class GhostEnv(RewardEnv, _GhostStepper):
         self.teacher = _IdleTeacher()
         seed = cfg.get("scenario_seed")
         self._ghost_rng = random.Random(None if seed is None else int(seed) + 15485863)
-        self._ghosts = None
-        if self._fixed_ghost is None:
-            self._ghosts = GhostSampler(self._store, split, faced, self._subst, self._ghost_rng)
+        self._ghosts = None                 # GhostSampler, built on first use (_pick): reads the store
+        self._ghost_split, self._ghost_faced = split, faced
         self.ghost = None
         self.glog = None
         self.start_tick = 0
@@ -1714,6 +1736,9 @@ class GhostEnv(RewardEnv, _GhostStepper):
         if g is None:
             if seed is not None:
                 self._ghost_rng.seed(int(seed) + 15485863)
+            if self._ghosts is None:
+                self._ghosts = GhostSampler(self._store, self._ghost_split, self._ghost_faced, self._subst,
+                                            self._ghost_rng)
             return self._ghosts.sample()
         if isinstance(g, Ghost):
             return g

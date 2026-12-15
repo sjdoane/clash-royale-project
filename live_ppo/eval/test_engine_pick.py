@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path("/Users/samueldoane/cr-robot")
+REPO = Path(str(__import__("pathlib").Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(REPO / "live_ppo"))
 import engine_pick as P  # noqa: E402
 

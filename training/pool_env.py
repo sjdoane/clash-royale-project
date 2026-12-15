@@ -139,6 +139,17 @@ DEFAULT_POOL = {
     # "our towers down, theirs untouched" is 2-5 % of the simulator's tower-down decisions; there the
     # policy stops playing (p(play) 0.004 at 8+ elixir live). The trainer's per-checkpoint table has
     # its own rows for these episodes (name suffix "+behind"). Live-store episodes are never touched.
+    # Two optional keys (2026-11-28, runs/behind_1128/SWITCH_PLAN.md; absent or 0 = off: no extra random
+    # draw, old streams stand; they are not written here so that the default pool is unchanged):
+    # "intact" (0-1): the chance that a tick-0 behind start takes its second from the seconds inside the
+    #   window where at least one of our Princess Towers is down and both of theirs are above 60 %.
+    # "live_mid" (0-1): the chance that a tick-0 behind start of a clone or teacher episode (not a bld
+    #   one) instead starts mid-match at that second of that live match: both recorded sides replayed up
+    #   to the hand-over as the live store's own mid-match starts (so the clock, the spend counters and the
+    #   units on the board, an enemy push in progress included, are the match's), the six towers set to
+    #   the measured health, then the clone or teacher takes the human seat with the human's deck. Only
+    #   human seats of side 1 and hand-overs inside the midmatch start range (and 20 s before the end of
+    #   the recording) qualify; otherwise the tick-0 behind start stands. Name suffix "+livemid".
     "behind": {"share": 0.0, "kinds": ["teacher", "clone", "ghost"], "window": [0.33, 0.85]},
     "self": {"ckpts": [], "temp": 1.0},
     "opp_inference": "worker",
@@ -537,6 +548,156 @@ class _BuildCommit:
 
 ATTACK_ROW = 14.0      # own-frame row from which a first placement counts as starting an attack
 
+# 2026-11-28 (runs/swarm_1128/SWITCH_PLAN.md). Two optional pool keys, absent / 0 = off: no extra random draw, no
+# wrapper, old streams stand (they are not written into DEFAULT_POOL so that the default pool is unchanged).
+#   "swarm": {"share": p, "kinds": ["teacher", "clone"], "lead": [lo, hi], "cards": [engine ids]}: the chance p
+#     that a tick-0 clone or teacher episode (not a bld one, not already a behind start) instead starts mid-match
+#     at an opponent swarm play of a live-store training match (human seat, side 1): both recorded sides replayed
+#     up to the hand-over = the play's tick + U(lo, hi) seconds (the swarm on the board and on its way, our
+#     elixir and hand as they were), the six towers set to the measured health, both of our Princess Towers
+#     standing; then the clone / teacher takes the human seat with the human's deck. Name suffix "+swarmstart".
+#     "cards" defaults to SWARM_START_CARDS. Why: in the sim the policy's p(play) moves 0.04 when a swarm on
+#     our half is removed from its observation, and its Log lands at fixed tiles (runs/swarm_1128/REPORT.md).
+#   "teacher": {"swarm_bonus": b, "swarm_cards": [engine ids]}: b (elixir-equivalent score units, 0-10) added to
+#     the teacher's rollout score of every candidate that plays one of swarm_cards (default SWARM_BONUS_CARDS:
+#     Elite Barbarians, Royal Recruits, Suspicious Bush, base and evo). Why: when in its deck the teacher plays
+#     Elite Barbarians 1.6 and Royal Recruits 0.2 times a match against about 4 for people.
+#     "swarm_save": s (0-10): s subtracted from every other playing candidate while one of swarm_cards is in the
+#     teacher's hand, so it keeps elixir for the swarm card (the bonus alone hardly moves the rate: the card is
+#     seldom affordable when the teacher looks at it).
+SWARM_START_CARDS = (17, 178, 77, 150, 85, 12, 133, 112, 42, 149, 8, 155, 24, 125, 4, 23, 78, 126, 41, 109,
+                     132, 76, 110)
+SWARM_BONUS_CARDS = (17, 178, 77, 150, 85)
+# 2026-11-28 (runs/swarm_stack_1128/SWITCH_PLAN.md). "teacher": {"swarm_stack": p, ...}, absent / 0 = off (no draw,
+#   no wrapper change). With chance p per (non-bld) teacher episode the teacher HOLDS its swarm_cards card until
+#   (a) its own other units on the board are worth >= stack_board elixir (distinct cards, as opp_value_other of
+#   runs/swarm_events_1128) with at least one non-building unit on or past its bridge (engine row <= 18 in its
+#   half's frame) and (b) its elixir is >= stack_elixir; then a swarm play in that push's lane gets +stack_bonus
+#   (other lane: still held) and, for 5 s (STACK_FOLLOW_S) after the swarm play lands, every other play gets
+#   +stack_follow_bonus with the save charge suspended. While its elixir is below stack_elixir, other plays pay
+#   the stack_save charge (default -1 = swarm_save; it banks, with 0 it does not); at or above it they are free (it builds the
+#   push). Held swarm candidates also leave the candidate list (so the teacher's epsilon pick skips them). The hold is
+#   released stack_hold_s seconds after the card came into hand (then swarm_bonus / swarm_save as without the
+#   option). Why: live, the heavy swarm lands on a board holding a median 5.5 elixir of other enemy units (70 %
+#   >= 4), from ~8.5 elixir, with ~1.35 elixir of support in 5 s; the teacher played it alone (15 %, 6.1, 0.58).
+STACK_DEFAULTS = {"stack_board": 4.0, "stack_elixir": 7.5, "stack_hold_s": 20.0, "stack_save": -1.0,
+                  "stack_follow_bonus": 2.0, "stack_bonus": 3.0}          # stack_save -1 = swarm_save
+STACK_FOLLOW_S = 5.0
+STACK_HELD = -1.0e6        # a held swarm card's score: below every play margin
+_STACK_COST = {}
+
+
+def _stack_cost(cid):
+    c = _STACK_COST.get(cid)
+    if c is None:
+        try:
+            i = G.card_info(cid)
+            c = (float(i["cost"]), bool(i.get("is_building")))
+        except Exception:      # (spawned units have no card)
+            c = (0.0, False)
+        _STACK_COST[cid] = c
+    return c
+
+
+def _stack_view(env, st, me):
+    """Once per decision tick: update the episode's hold state and return it (the board read from the engine)."""
+    k = st["k"]
+    tick = int(env.get_current_tick())
+    if k.get("tick") == tick:
+        return k
+    k["tick"] = tick
+    cards = st["cards"]
+    for c in cards:                                    # swarm plays that landed since the last decision
+        lt = int(env.get_last_played_tick(me, int(c)))
+        if c not in k["last"]:
+            k["last"][c] = lt
+        elif lt > k["last"][c] and lt >= 0:
+            k["last"][c] = lt
+            k["follow_until"] = lt + int(round(10.0 * STACK_FOLLOW_S))
+            k["hold_from"] = None
+            k["plays"] += 1
+    in_hand = any(int(c) in cards for c in list(env.get_hand_for_team(me))[:4])
+    if not in_hand:
+        k["hold_from"] = None
+    elif k["hold_from"] is None:
+        k["hold_from"] = tick
+    k["holding"] = in_hand and tick - k["hold_from"] <= int(round(10.0 * st["stack"]["stack_hold_s"]))
+    k["following"] = tick <= k["follow_until"]
+    board, lanes, ids = 0.0, [0.0, 0.0], set()
+    if k["holding"]:
+        for u in env.get_units():
+            if int(u["team"]) != me or u.get("tower") or float(u.get("hp", 1)) <= 0:
+                continue
+            cid = int(u["card_id"])
+            if cid in cards:
+                continue
+            cost, bld = _stack_cost(cid)
+            if cid not in ids:
+                ids.add(cid)
+                board += cost
+            y = float(u["y"]) if me == 1 else 33.0 - float(u["y"])   # team 1 frame (engine rows mirror as 33 - y)
+            if not bld and y <= 18.0:
+                lanes[0 if float(u["x"]) < 9.0 else 1] += max(cost, 0.5)
+    k["board_ok"] = board >= st["stack"]["stack_board"] and max(lanes) > 0.0
+    k["lane"] = (0 if lanes[0] >= lanes[1] else 1) if k["board_ok"] else None
+    k["el_ok"] = float(env.get_elixir_for_team(me)) >= st["stack"]["stack_elixir"]
+    return k
+
+
+def _swarm_bonus_begin(teacher, bonus, cards, save=0.0, stack=None):
+    """Set the teacher's swarm bonus (and save charge, and the swarm_stack hold when `stack` is a dict) for one
+    episode; the score wrapper is installed on first use only (with bonus 0, save 0 and no stack it returns the
+    teacher's own score unchanged)."""
+    st = getattr(teacher, "_swarm_bonus_st", None)
+    if st is None:
+        if bonus <= 0.0 and save <= 0.0 and not stack:
+            return
+        score = teacher.score
+        st = teacher._swarm_bonus_st = {"b": 0.0, "s": 0.0, "cards": frozenset(), "stack": None, "k": None}
+
+        def score_sw(env, cand, baseline, obs_own):
+            sc = score(env, cand, baseline, obs_own)
+            if st["stack"] is not None and cand.steps:
+                k = _stack_view(env, st, int(teacher.team))
+                if any(int(c) in st["cards"] for c in cand.cards):
+                    if k["holding"]:
+                        if not (k["board_ok"] and k["el_ok"]) or (0 if float(cand.x) < 9.0 else 1) != k["lane"]:
+                            return STACK_HELD
+                        return sc + st["b"] + st["stack"]["stack_bonus"]
+                    return sc + st["b"]
+                if k["following"]:
+                    return sc + st["stack"]["stack_follow_bonus"]
+                if k["holding"]:
+                    sv = st["stack"]["stack_save"]
+                    return sc - (st["s"] if sv < 0 else sv) if not k["el_ok"] else sc    # bank up to stack_elixir
+                # (released or no swarm card in hand: the plain bonus / save below)
+            if cand.steps and (st["b"] > 0.0 or st["s"] > 0.0):
+                if any(int(c) in st["cards"] for c in cand.cards):
+                    sc += st["b"]
+                elif st["s"] > 0.0 and any(int(c) in st["cards"]
+                                           for c in list(env.get_hand_for_team(teacher.team))[:4]):
+                    sc -= st["s"]                  # a swarm card in hand: other plays wait unless clearly better
+            return sc
+        teacher.score = score_sw
+    st["b"], st["s"], st["cards"] = float(bonus), float(save), frozenset(int(c) for c in cards)
+    st["stack"] = dict(stack) if stack else None
+    st["k"] = {"tick": None, "last": {}, "hold_from": None, "follow_until": -1, "plays": 0} if stack else None
+    if stack and not st.get("cw"):          # held swarm candidates also leave the list (the epsilon-random pick)
+        cands = teacher.candidates
+
+        def candidates_sw(env, obs_own, elixir=None):
+            out = cands(env, obs_own, elixir)
+            if st["stack"] is None:
+                return out
+            k = _stack_view(env, st, int(teacher.team))
+            if not k["holding"]:
+                return out
+            ok = k["board_ok"] and k["el_ok"]
+            return [c for c in out if not (c.steps and any(int(x) in st["cards"] for x in c.cards))
+                    or (ok and (0 if float(c.x) < 9.0 else 1) == k["lane"])]
+        teacher.candidates = candidates_sw
+        st["cw"] = True
+
 
 def _install_build_answer(teacher, env):
     """Give a UtilityTeacher `build_answer_begin(p, seed, lagged, reserve=False)` (p 0 and no reserve =
@@ -874,10 +1035,45 @@ class PoolEnv(G.GhostEnv):
             raise ValueError(f"behind.share must be in [0, 1], got {bs}")
         if any(k not in ("ghost", "clone", "teacher") for k in bh.get("kinds", ())):
             raise ValueError("behind starts are for ghost, clone and teacher episodes")
+        for k in ("intact", "live_mid"):
+            if not 0.0 <= float(bh.get(k, 0.0)) <= 1.0:
+                raise ValueError(f"behind.{k} must be in [0, 1], got {bh.get(k)}")
+        if float(bh.get("live_mid", 0.0)) > 0 and not live.get("towers", True):
+            raise ValueError("behind.live_mid needs live.towers (the hand-over towers are the measured ones)")
         if bs > 0:
             self._behind_table(live)                 # a store without towers.npy is refused here
         if float((pool.get("bld") or {}).get("share", 0.0)) > 0:
             _bld().check(self, pool, w)              # (off: nothing imported)
+        sb = float(pool["teacher"].get("swarm_bonus", 0.0))
+        if not 0.0 <= sb <= 10.0:
+            raise ValueError(f"teacher.swarm_bonus must be in [0, 10], got {sb}")
+        sv = float(pool["teacher"].get("swarm_save", 0.0))
+        if not 0.0 <= sv <= 10.0:
+            raise ValueError(f"teacher.swarm_save must be in [0, 10], got {sv}")
+        sk = float(pool["teacher"].get("swarm_stack", 0.0))
+        if not 0.0 <= sk <= 1.0:
+            raise ValueError(f"teacher.swarm_stack must be in [0, 1], got {sk}")
+        for key, (lo, hi) in (("stack_board", (0, 20)), ("stack_elixir", (0, 10)), ("stack_hold_s", (0, 120)),
+                              ("stack_save", (-1, 10)), ("stack_follow_bonus", (0, 10)), ("stack_bonus", (0, 10))):
+            v = float(pool["teacher"].get(key, STACK_DEFAULTS[key]))
+            if not lo <= v <= hi:
+                raise ValueError(f"teacher.{key} must be in [{lo}, {hi}], got {v}")
+            if key in pool["teacher"] and sk <= 0:
+                raise ValueError(f"teacher.{key} is set but teacher.swarm_stack is off")
+        sw = pool.get("swarm") or {}
+        ss = float(sw.get("share", 0.0))
+        if not 0.0 <= ss <= 1.0:
+            raise ValueError(f"swarm.share must be in [0, 1], got {ss}")
+        if any(k not in ("clone", "teacher") for k in sw.get("kinds", ())):
+            raise ValueError("swarm starts are for clone and teacher episodes")
+        if ss > 0:
+            if not live.get("towers", True):
+                raise ValueError("swarm starts need live.towers (the hand-over towers are the measured ones)")
+            lo, hi = (float(x) for x in sw.get("lead", (0.5, 2.0)))
+            if not -5.0 <= lo <= hi <= 10.0:
+                raise ValueError(f"swarm.lead must be lo <= hi in [-5, 10] s, got {sw.get('lead')}")
+            if not self._swarm_events(live, sw):     # a store without a qualifying swarm play is refused here
+                raise ValueError(f"swarm starts: no opponent swarm play with our Princess Towers standing in {live.get('path')}")
         return w, ck
 
     def _apply_pool(self, pool):
@@ -910,8 +1106,31 @@ class PoolEnv(G.GhostEnv):
         self._attack_bank = float(pool["teacher"].get("attack_bank", 0.0))
         if not 0.0 <= self._attack_bank <= 10.0:
             raise ValueError(f"teacher.attack_bank must be in [0, 10], got {self._attack_bank}")
+        self._swarm_bonus = float(pool["teacher"].get("swarm_bonus", 0.0))
+        self._swarm_save = float(pool["teacher"].get("swarm_save", 0.0))
+        self._swarm_cards = [int(c) for c in pool["teacher"].get("swarm_cards", SWARM_BONUS_CARDS)]
+        self._stack_p = float(pool["teacher"].get("swarm_stack", 0.0))
+        self._stack_cfg = {k: float(pool["teacher"].get(k, v)) for k, v in STACK_DEFAULTS.items()}
         self._clone_build_p = float(pool["clone"].get("build_answer_p", 0.0))
         self._clone_no_delay = bool(pool["clone"].get("no_delay", False))
+        # "exploiter" (2026-11-29, training/exploit_train.py): share of ALL episodes played by a PPO-trained
+        # exploiter network on the clone seat (opp_kind clone, name "exploiter:<ckpt>"), checkpoint drawn
+        # uniformly, deck drawn as the clone's, always behind the act delay, no building answer, tick 0, no
+        # behind / swarm conversion. 0 / absent = off: no extra random draw (old streams stand).
+        ex = pool.get("exploiter") or {}
+        self._p_exploit = float(ex.get("weight", 0.0))
+        self._ck_exploit = []
+        if self._p_exploit > 0:
+            if not self._p_exploit <= 1.0:
+                raise ValueError(f"exploiter.weight must be in [0, 1], got {self._p_exploit}")
+            if self._inference != "worker":
+                raise ValueError("the exploiter kind needs opp_inference 'worker' (the seat runs in the env)")
+            self._ck_exploit = _ckpts(ex.get("ckpts"))
+            if not self._ck_exploit:
+                raise ValueError("exploiter.weight > 0 but exploiter.ckpts is empty")
+            for path, _, _ in self._ck_exploit:
+                if not os.path.exists(path):
+                    raise ValueError(f"exploiter checkpoint not found: {path}")
         if not 0.0 <= self._clone_build_p <= 1.0:
             raise ValueError(f"clone.build_answer_p must be in [0, 1], got {self._clone_build_p}")
         if self._clone_build_p > 0 and self._inference != "worker":
@@ -1022,23 +1241,143 @@ class PoolEnv(G.GhostEnv):
     # -- the opponent of one episode ---------------------------------------------------
     def _draw(self, rng):
         """The episode's opponent spec (JSON-able), from `rng` alone."""
+        if self._p_exploit > 0 and rng.random() < self._p_exploit:   # (no draw when off: old streams stand)
+            return self._draw_exploit(rng)
         spec = self._draw0(rng)
         if spec.get("lag"):
             spec["name"] = f"{spec['name']}+lag" if spec["name"] else "lag"
+        sw = self._pool.get("swarm") or {}
+        ss = float(sw.get("share", 0.0))
+        if (ss > 0 and spec.get("store") != "live" and spec["kind"] in sw.get("kinds", ("clone", "teacher"))
+                and not spec.get("bld") and int(spec.get("start_tick") or 0) == 0
+                and rng.random() < ss):                    # (no draw when the share is 0: old streams stand)
+            ev = self._swarm_events(self._pool["live"], sw)
+            m, t = ev[rng.randrange(len(ev))]
+            lo, hi = (float(x) for x in sw.get("lead", (0.5, 2.0)))
+            if self._swarm_live_mid(spec, int(m), int(t + round(10.0 * (lo + (hi - lo) * rng.random())))):
+                return spec                                # (a swarm start is not also a behind start)
         bh = self._pool.get("behind") or {}
         share = float(bh.get("share", 0.0))
         if (share > 0 and spec.get("store") != "live" and spec["kind"] in bh.get("kinds", ())
                 and rng.random() < share):                 # (no draw when the share is 0: old streams stand)
             tw, ms = self._behind_table(self._pool["live"])
-            m, n = ms[rng.randrange(len(ms))]
             start = int(spec.get("start_tick") or 0)
-            if start > 0:
-                sec = min(start // 10, n)
+            pi = float(bh.get("intact", 0.0))
+            pairs = self._behind_intact(tw, ms, bh) if pi > 0 and start == 0 else None
+            if pairs and rng.random() < pi:                # (no draw when "intact" is 0: old streams stand)
+                m, sec = pairs[rng.randrange(len(pairs))]
             else:
-                lo, hi = (float(x) for x in bh.get("window", (0.33, 0.85)))
-                sec = int(round(n * (lo + (hi - lo) * rng.random())))
+                m, n = ms[rng.randrange(len(ms))]
+                if start > 0:
+                    sec = min(start // 10, n)
+                else:
+                    lo, hi = (float(x) for x in bh.get("window", (0.33, 0.85)))
+                    sec = int(round(n * (lo + (hi - lo) * rng.random())))
             spec["towers"] = [round(float(x), 4) for x in tw[m, :, sec]]
             spec["name"] = f"{spec['name']}+behind" if spec["name"] else "behind"
+            pl = float(bh.get("live_mid", 0.0))
+            if (pl > 0 and start == 0 and spec["kind"] in ("clone", "teacher") and not spec.get("bld")
+                    and rng.random() < pl):                # (no draw when "live_mid" is 0: old streams stand)
+                self._behind_live_mid(spec, tw, int(m), int(sec))
+        return spec
+
+    def _behind_intact(self, tw, ms, bh):
+        """[(match, second)] of the behind table inside the window with at least one of our Princess
+        Towers down and both of theirs above 60 % (behind.intact)."""
+        lo, hi = (float(x) for x in bh.get("window", (0.33, 0.85)))
+        key = (id(tw), lo, hi)
+        c = getattr(self, "_behind_intact_c", None)
+        if c is None or c[0] != key:
+            out = []
+            for m, n in ms:
+                for s in range(int(round(n * lo)), int(round(n * hi)) + 1):
+                    t = tw[m, :, s]
+                    if (t[1] <= 0 or t[2] <= 0) and t[4] > 0.6 and t[5] > 0.6:
+                        out.append((int(m), int(s)))
+            c = self._behind_intact_c = (key, out)
+        return c[1]
+
+    def _swarm_events(self, live, sw):
+        """[(match, engine tick)] of the opponent (human, side 1) swarm plays of the live store's training matches
+        (spend range) with both of our Princess Towers standing at that second (swarm starts)."""
+        store, codes = self._live_codes(live)
+        cards = frozenset(int(c) for c in sw.get("cards", SWARM_START_CARDS))
+        key = (id(store), cards)
+        c = getattr(self, "_swarm_ev_c", None)
+        if c is None or c[0] != key:
+            tw, _ = self._behind_table(live)
+            out = []
+            for m in sorted({int(x) // 2 for x in codes if int(x) % 2 == 1}):
+                for tick, cid, _, _ in store.ghost(m, 1, self._subst).plays:
+                    sec = min(int(tick) // 10, tw.shape[2] - 1)
+                    if int(cid) in cards and tw[m, 1, sec] > 0 and tw[m, 2, sec] > 0:
+                        out.append((int(m), int(tick)))
+            c = self._swarm_ev_c = (key, out)
+        return c[1]
+
+    def _swarm_live_mid(self, spec, m, tick):
+        """swarm starts: spec -> a mid-match start at engine tick `tick` of live match `m` (human seat, side 1)
+        with the clone / teacher on that seat. -> False (spec unchanged) when the tick is outside the mid-match
+        start range, too close to the end, or our Princess Towers are not both standing then."""
+        store, _ = self._live_codes(self._pool["live"])
+        tw, _ = self._behind_table(self._pool["live"])
+        g = store.ghost(m, 1, self._subst)
+        dt = self.decision_ticks
+        tick = dt * (max(0, tick) // dt)
+        lo, hi = self._mid_range
+        sec = min(tick // 10, tw.shape[2] - 1)
+        if not lo <= tick <= min(hi, g.end_tick - 200) or tw[m, 1, sec] <= 0 or tw[m, 2, sec] <= 0:
+            return False
+        spec.update(ghost=[m, 1], store="live", start_tick=int(tick), deck=[int(x) for x in g.deck],
+                    towers=[round(float(x), 4) for x in tw[m, :, sec]])
+        spec.pop("deck_src", None)
+        if self._levels:
+            spec["level"] = [G.clamp_level(g.card_level), G.clamp_level(g.tower_level)]
+        spec["name"] = "+".join([p for p in spec["name"].split("+") if p and p != "meta"] + ["swarmstart"])
+        return True
+
+    def _behind_live_mid(self, spec, tw, m, sec):
+        """behind.live_mid: turn a tick-0 behind spec into a mid-match start at second `sec` of live
+        match `m` (human seat, side 1) with the clone / teacher on that seat. Unchanged when the seat or
+        the second does not qualify."""
+        store, codes = self._live_codes(self._pool["live"])
+        if 2 * m + 1 not in set(int(c) for c in codes):
+            return
+        g = store.ghost(m, 1, self._subst)
+        dt = self.decision_ticks
+        tick = dt * ((10 * sec) // dt)
+        lo, hi = self._mid_range
+        if not lo <= tick <= min(hi, g.end_tick - 200):
+            return
+        spec.update(ghost=[m, 1], store="live", start_tick=int(tick), deck=[int(x) for x in g.deck],
+                    towers=[round(float(x), 4) for x in tw[m, :, tick // 10]])
+        spec.pop("deck_src", None)
+        if self._levels:
+            spec["level"] = [G.clamp_level(g.card_level), G.clamp_level(g.tower_level)]
+        spec["name"] = "+".join([p for p in spec["name"].split("+") if p and p != "meta"] + ["livemid"])
+
+    def _draw_exploit(self, rng):
+        """An exploiter episode: the clone seat with an exploiter checkpoint (see _apply_pool)."""
+        pool = self._pool
+        ex, sec = pool["exploiter"], pool["clone"]
+        path, _, name = self._ck_exploit[rng.randrange(len(self._ck_exploit))]
+        spec = {"kind": "clone", "ghost": None, "start_tick": 0, "deck": None, "level": [11, 11],
+                "ckpt": path, "name": f"exploiter:{name}", "temp": float(ex.get("temp", 1.0)), "rung": -1,
+                "exploiter": True, "when_bias": float(ex.get("when_bias", sec.get("when_bias", 0.0)))}
+        ms = float(ex.get("meta_share", sec.get("meta_share", 0.0)))
+        if ms > 0 and rng.random() < ms:
+            spec.update(deck=self._meta_deck(rng), deck_src="meta", name=spec["name"] + "+meta")
+            return spec
+        src = sec.get("decks", "ghost")
+        if src == "ours":
+            spec["deck"] = [int(c) for c in self.ai_deck]
+            return spec
+        faced = {"ghost": pool["ghost"]["faced"], "exact": "exact", "any": "any"}[src]
+        m, side = self._draw_side(rng, faced)
+        g = self._base_store.ghost(m, side, self._subst)
+        spec.update(ghost=[int(m), int(side)], deck=[int(c) for c in g.deck])
+        if self._levels:
+            spec["level"] = [G.clamp_level(g.card_level), G.clamp_level(g.tower_level)]
         return spec
 
     def _draw0(self, rng):
@@ -1065,6 +1404,12 @@ class PoolEnv(G.GhostEnv):
                 spec["build_reserve"] = True
             if self._attack_bank > 0:                          # (no draw)
                 spec["attack_bank"] = self._attack_bank
+            if self._swarm_bonus > 0:                          # (no draw)
+                spec["swarm_bonus"] = self._swarm_bonus
+            if self._swarm_save > 0:                           # (no draw)
+                spec["swarm_save"] = self._swarm_save
+            if self._stack_p > 0 and rng.random() < self._stack_p:    # (no draw when off: old streams stand)
+                spec["swarm_stack"] = True
         if kind == CLONE and self._clone_build_p > 0:          # (no draw)
             spec["build_answer"] = self._clone_build_p
         if kind == SELF:
@@ -1201,11 +1546,14 @@ class PoolEnv(G.GhostEnv):
         elif self._driver == "teacher":
             self._util.build_answer_begin(float(spec.get("build_answer") or 0.0), seed, bool(spec.get("lag")),
                                           bool(spec.get("build_reserve")), float(spec.get("attack_bank") or 0.0))
+            _swarm_bonus_begin(self._util, float(spec.get("swarm_bonus") or 0.0), self._swarm_cards,
+                               float(spec.get("swarm_save") or 0.0),
+                               self._stack_cfg if spec.get("swarm_stack") else None)
             self.teacher = self._lagged.begin(self._util) if spec.get("lag") else self._util
         elif self._driver == "net":
             # clone.no_delay (2026-11-25, measurement option, default off): the clone seat's plays skip the
             # act delay (it acts at its decision tick, as the humans it was cloned from); our seat keeps it.
-            self._net.delayable = not (kind == CLONE and self._clone_no_delay)
+            self._net.delayable = spec.get("exploiter") or not (kind == CLONE and self._clone_no_delay)
             self._net.begin(policy, deck, float(spec.get("temp", 1.0)), seed,
                             float(spec.get("when_temp", 1.0)), float(spec.get("when_bias", 0.0)))
             self._net.build_answer_begin(float(spec.get("build_answer") or 0.0) if kind == CLONE else 0.0, seed)
@@ -1301,6 +1649,34 @@ class PoolEnv(G.GhostEnv):
         return v
 
 
+class _FourHzClock:
+    """Alternate 2/3 engine ticks. Historical opponents retain their 5-tick clock."""
+
+    def reset(self, **kwargs):
+        self._short_step = True
+        result = super().reset(**kwargs)
+        if self._driver == "stub":
+            raise ValueError("4 Hz requires worker-side opponent inference")
+        self._fast_opponent = (self._driver == "net" and
+                               self._net.policy.meta.get("decision_ticks") == 2.5)
+        return result
+
+    def step(self, action, skip_frames=None):
+        if skip_frames is not None:
+            raise ValueError("an explicit skip conflicts with the 4 Hz clock")
+        teacher = self.teacher
+        short = self._short_step
+        self._short_step = not short
+        try:
+            if not short and self._driver != "ghost" and not self._fast_opponent:
+                self.teacher = G._FixedTeacher()
+                # Pending delayed enemy plays still need to land on off-beat steps.
+                self.teacher.delayable = getattr(teacher, "delayable", False)
+            return super().step(action, 2 if short else 3)
+        finally:
+            self.teacher = teacher
+
+
 def make_pool_env(seed, pool=None, spec=None, act_delay=None, obs_noise=None, decision_ticks=None,
                   **extra):
     """A thunk for gym.vector.AsyncVectorEnv (spawn workers)."""
@@ -1315,13 +1691,20 @@ def make_pool_env(seed, pool=None, spec=None, act_delay=None, obs_noise=None, de
         if obs_noise is not None:
             cfg["obs_noise"] = obs_noise
         if decision_ticks is not None:
-            cfg["decision_ticks"] = int(decision_ticks)
+            # Prefix replay and historical opponent timing use the original grid.
+            cfg["decision_ticks"] = 5 if decision_ticks == 2.5 else int(decision_ticks)
         cfg.update(extra)
+        env_class = PoolEnv
         if cfg.get("sim2real"):                      # opt-in: training/sim2real.py
             from training import sim2real  # noqa: PLC0415
-            return sim2real.pool_env_class()(cfg)
-        cfg.pop("sim2real", None)
-        return PoolEnv(cfg)
+            env_class = sim2real.pool_env_class()
+        else:
+            cfg.pop("sim2real", None)
+        if decision_ticks == 2.5:
+            class FourHzPoolEnv(_FourHzClock, env_class):
+                pass
+            env_class = FourHzPoolEnv
+        return env_class(cfg)
     return _init
 
 

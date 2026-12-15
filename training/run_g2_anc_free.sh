@@ -1,12 +1,13 @@
 #!/bin/zsh
+CR_REPO=${CR_REPO:-$(cd "$(dirname "$0")" && git rev-parse --show-toplevel)}   # repository root
 # 2026-11-25 anchor A/B/C arm g2_anc_free -- free: no pull (KL coefficient 0 at every episode, cap off, cloning loss off).
 # All three arms (training/run_g2_anc_{ctrl,loose,free}.sh) start from runs/g2_ppo_s2r/state_ep0342412_pre_anchor_arms1125.pth
 # (copied to runs/anchor_1125/g2_anc_<arm>/state.pth with latest.pth) and differ ONLY in the anchor line marked below.
 # Shared machine split: 4 envs x 1500 s rollout = the main run's 12 x 500 s (same samples per update), 2 torch threads.
 # Run dir runs/anchor_1125/g2_anc_free (own snapshots, progress.jsonl, state); log runs/anchor_1125/logs/g2_anc_free.log.
 # The self pool reads the main run's snapshots listed in the copied state (read only). Stop with SIGTERM.
-cd $HOME/cr-robot || exit 1
-export CR_ENGINE=$HOME/cr-robot/build/gen2_h/engine PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+cd $CR_REPO || exit 1
+export CR_ENGINE=$CR_REPO/build/gen2_h/engine PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 DEV=${DEV:-mps}
 nohup .venv/bin/python -m training.ppo_pool --run g2_anc_free --out runs/anchor_1125/g2_anc_free \
   --init runs/bc3/g2_big_L0_H10/ep4.pth \

@@ -14,7 +14,7 @@ need git   "Install git."
 need uv    "Install uv: https://docs.astral.sh/uv/  (macOS: brew install uv)"
 need cmake "Install cmake 3.15+: brew install cmake  (or: uv tool install cmake)"
 
-echo "== engine submodule (sjdoane/ClashRoyaleAi, branch gen2)"
+echo "== engine submodule (sjdoane/ClashRoyaleAi, branch gen2-patches-0092-0093: patches 0001-0093)"
 git submodule update --init --recursive
 
 echo "== Python 3.11 venv at .venv"
@@ -33,8 +33,8 @@ if [ "$LIVE" = 1 ]; then
   uv pip install --python .venv-det/bin/python -r requirements-det.txt
 fi
 
-echo "== check: the engine imports and a match runs"
-"$PY" -c "from training import common as C; print('engine OK:', C.ENGINE, '| obs', C.CE.NUM_CHANNELS, 'channels')"
+echo "== check: the engine imports under the final run's settings (scripts/sim_env.sh)"
+scripts/sim_env.sh "$PY" -c "from training import common as C; print('engine OK:', C.ENGINE, '| obs', C.CE.NUM_CHANNELS, 'channels')"
 
 echo
-echo "Done. Next: scripts/fetch_assets.sh, then $PY play_sim.py"
+echo "Done. Next: scripts/fetch_assets.sh, then see README.md (Reproduce the report)"

@@ -1,8 +1,8 @@
 """Round 7 diagnosis. usage: r7_ana.py diag RUN.json [RUN.json ...] | people"""
 import collections, contextlib, io, json, sys
 import numpy as np
-S = "/private/tmp/claude-501/-Users-samueldoane-cr-robot/40e94860-6611-4922-a6d8-a1b149e53030/scratchpad"
-sys.path.insert(0, S); sys.path.insert(0, "/Users/samueldoane/cr-robot"); sys.path.insert(0, "/Users/samueldoane/cr-robot/evals/tools")
+S = "/tmp/cr-scratch"
+sys.path.insert(0, S); sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2])); sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2]) + "/evals/tools")
 from training import ghost as G
 
 DROP = {1, 6, 12, 14, 16, 23, 25, 26, 27, 28, 32, 35}

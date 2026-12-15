@@ -579,6 +579,7 @@ class OppModel:
     THREE_MUSK_N = 2
     THREE_MUSK_S = 4.0
     THREE_MUSK_R = 6.0
+    THREE_MUSK_DIRECT_CONF = 0.5
     # (d) `rage`: a stopwatch with a YOLO `rage` box (any side: Rage is not in our deck)
     # within RAGE_R tiles of it and RAGE_S seconds either side of it is the opponent's Rage
     # cast, not a troop: every YOLO `rage` run of 20261127-010105 (9) sits on a stopwatch
@@ -779,17 +780,24 @@ class OppModel:
 
     def _musk_seen(self, p, now) -> bool:
         """(c) On two frames within THREE_MUSK_S of birth p, THREE_MUSK_N more
-        simultaneous musketeer boxes near it than in the 2 s before it."""
+        simultaneous musketeer boxes near it than in the 2 s before it.
+        The r6 class can provide the same evidence for a Three Musketeers birth.
+        Require corroboration because a single ordinary Musketeer can be mislabeled."""
         if not self._musk_cand(p):
             return False
 
-        def counts(t0, t1):
-            return [sum(1 for c, _f, _cf, x, y in dets if c == "musketeer"
+        def counts(t0, t1, cls, min_conf):
+            return [sum(1 for c, _f, cf, x, y in dets if c == cls and cf >= min_conf
                         and np.hypot(x - p.xy[0], y - p.xy[1]) <= self.THREE_MUSK_R)
                     for t, dets in self._hist if t0 <= t <= t1]
-        before = max(counts(p.t - 2.0, p.t - 0.25), default=0)
-        return sum(n - before >= self.THREE_MUSK_N
-                   for n in counts(p.t, min(now, p.t + self.THREE_MUSK_S))) >= 2
+
+        def corroborated(cls, min_conf):
+            before = max(counts(p.t - 2.0, p.t - 0.25, cls, min_conf), default=0)
+            return sum(n - before >= self.THREE_MUSK_N
+                       for n in counts(p.t, min(now, p.t + self.THREE_MUSK_S), cls, min_conf)) >= 2
+
+        return corroborated("musketeer", 0.0) or (
+            p.cls == "three-musketeers" and corroborated(p.cls, self.THREE_MUSK_DIRECT_CONF))
 
     # -- deck-membership prior
     @property

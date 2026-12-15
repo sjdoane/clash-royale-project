@@ -1,6 +1,6 @@
 """usage: r7_table.py name=path ..."""
 import sys, json, contextlib, io, numpy as np
-S = "/private/tmp/claude-501/-Users-samueldoane-cr-robot/40e94860-6611-4922-a6d8-a1b149e53030/scratchpad"
+S = "/tmp/cr-scratch"
 sys.path.insert(0, S)
 import r5_ana as A, r7_ana as R
 for arg in sys.argv[1:]:

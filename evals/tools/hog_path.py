@@ -2,7 +2,7 @@
 the replay's Hog, by engine row."""
 import json, sys, os
 import numpy as np
-sys.path.insert(0, "/Users/samueldoane/cr-robot"); sys.path.insert(0, "/Users/samueldoane/cr-robot/evals/tools")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2])); sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2]) + "/evals/tools")
 import live_case as LC
 from training import ghost as G
 from live_ppo import tile_map as TM
@@ -45,7 +45,7 @@ for m in range(19):
                 tr.append((round(t - tp, 2), round(h[0], 2), round(h[1], 2))); last = h
         bseen = sorted({(b[0], round(b[1]), round(b[2])) for t, hs, bl in dets if tp - 1 <= t <= tp + 5 for b in bl})
         out.append({"m": m, "t": tp, "place": [px, py], "real": tr, "sim": [(round(a - tp, 2), round(b, 2), round(c_, 2)) for a, b, c_, d, e in sim] if sim else None, "bld": bseen})
-json.dump(out, open("/Users/samueldoane/cr-robot/evals/hog_path_20261123.json", "w"))
+json.dump(out, open(str(__import__("pathlib").Path(__file__).resolve().parents[2]) + "/evals/hog_path_20261123.json", "w"))
 
 def at_row(tr, y0):
     for i in range(1, len(tr)):

@@ -69,7 +69,7 @@ printed table.
 # the Hog then targeted that Cannon). The engine (CR_ENGINE) and CR_P0088 are set by the caller
 # (evals/tools/eval_pair_ei.sh); meta records the switches the worker's engine latched (p0088_active).
 import sys
-sys.path.insert(0, "/Users/samueldoane/cr-robot")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2]))
 import argparse
 import json
 import multiprocessing as mp

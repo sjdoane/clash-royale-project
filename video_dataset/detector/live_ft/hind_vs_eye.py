@@ -1,6 +1,6 @@
 """Hindsight labels of the released matches (labels_v1x) scored against the by-eye labels of the same frames."""
 import collections, json, sys
-sys.path.insert(0, "/Users/samueldoane/cr-robot/video_dataset/detector/live_ft")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[3]) + "/video_dataset/detector/live_ft")
 import lcommon as C
 import live_check as LC
 cards = LC.MA.eu().Cards()

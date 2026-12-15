@@ -2,11 +2,11 @@
 per body a trajectory and its tower-hit ticks, per decision the opponent's hand and elixir, and for the
 teacher every scored candidate (tick, card, x, y own frame, kind, score, margin) and the choice."""
 import json, sys, re
-sys.path.insert(0, "/Users/samueldoane/cr-robot")
-sys.path.insert(0, "/Users/samueldoane/cr-robot/evals/tools")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2]) + "/evals/tools")
 import unit_fate_sim as U
 
-src = open("/Users/samueldoane/cr-robot/evals/tools/unit_fate_sim.py").read()
+src = open(str(__import__("pathlib").Path(__file__).resolve().parents[2]) + "/evals/tools/unit_fate_sim.py").read()
 w = src[src.index("def work(job):"):src.index("def main():")]
 rep = [
     ("    k = \"ghost\" if kind == \"live\" else kind\n",

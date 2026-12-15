@@ -18,3 +18,16 @@ replays/
 ios/WebDriverAgent/
 ios/geometry*
 .DS_Store
+
+# simulator demo videos (demo/viewer.py --export)
+demo/media/
+# run outputs of the panel / tools
+/result*.json
+/build/
+
+# the final checkpoint folder keeps its launch.txt (engine and switches for live_ppo/engine_pick.py)
+!checkpoints/
+checkpoints/*
+!checkpoints/final/
+checkpoints/final/*
+!checkpoints/final/launch.txt

@@ -50,8 +50,8 @@ sys.path.insert(0, str(REPO / "live_ppo" / "eval"))
 import audit_core as AC  # noqa: E402
 
 OUT = REPO / "runs" / "match_audit"
-DEFAULT_WEIGHTS = REPO / "data" / "det" / "runs" / "r5" / "weights" / "best.pt"   # play_live.DEFAULT_DET
-PREV_WEIGHTS = REPO / "data" / "det" / "runs" / "r3" / "weights" / "best.pt"      # default until 2026-11-23
+DEFAULT_WEIGHTS = REPO / "data" / "det" / "runs" / "r6" / "weights" / "best.pt"   # play_live.DEFAULT_DET (since 2026-11-27)
+PREV_WEIGHTS = REPO / "data" / "det" / "runs" / "r5" / "weights" / "best.pt"      # default 2026-11-23 to 2026-11-27
 HI = 0.35                     # the operating confidence (driver.py --det-conf, eval_units --conf)
 
 _EU = None

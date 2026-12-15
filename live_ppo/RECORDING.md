@@ -15,6 +15,7 @@ a timestamp per frame, in the run directory. This file is the contract for tools
         record.json                       written at start: detector weights/conf, driver argv, clock offset
         manifest.json                     written at clean exit: record_mirror.py's manifest format + totals
       raw.yolo.jsonl                      the boxes the live detector returned, one row per in-game frame
+      tracked_board.jsonl                 with --live-view, filtered troop tiles, tower health, clock and elixir for each saved in-game frame
       perception.jsonl                    one row per policy decision (unchanged)
       overlay/d<i:04d>_f<frame>.jpg       one annotated frame per decision (unchanged)
       latency.jsonl, board_age.csv        timing logs (unchanged)

@@ -7,7 +7,7 @@ import sys
 import pytest
 import torch
 
-REPO = "/Users/samueldoane/cr-robot"
+REPO = str(__import__("pathlib").Path(__file__).resolve().parents[1])
 sys.path.insert(0, REPO + "/live_ppo")
 import afford_marker as AM  # noqa: E402
 

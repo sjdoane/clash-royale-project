@@ -1,4 +1,5 @@
 #!/bin/zsh
+CR_REPO=${CR_REPO:-$(cd "$(dirname "$0")" && git rev-parse --show-toplevel)}   # repository root
 # Start or resume the gen-2 PPO run g2_ppo_s2r (resumes from runs/g2_ppo_s2r/state.pth when it exists).
 # Stop it with SIGTERM: it finishes the update and saves. Log is appended.
 #
@@ -270,7 +271,7 @@
 # 2026-11-24 16:51 PST, from episode 338,464: CLOUD HANDOFF (the Mac is closed). The local trainer was stopped
 #   with SIGTERM after its state write (update 8044); this script's launch line below is NOT what runs in the cloud.
 #   Pod 5j6n0195hvivs4 (RunPod cpu3c 32 vCPU, $0.96/h, US-CA-2), network volume 4mpqfxjc7c (20 GB) at /workspace;
-#   repo at /workspace/cr-robot, $HOME/cr-robot is a symlink to it on the pod (absolute paths in the
+#   repo at /workspace/cr-robot, $CR_REPO is a symlink to it on the pod (absolute paths in the
 #   state). Engine gen2_h source at e49c3a9 built on Linux (build_linux, Release). Notes: /workspace/HANDOFF.md.
 #   Pod launch line (/workspace/bin/run_pod.sh) = the line below with these changes:
 #     --device cpu --act-device cpu --num-envs 24 --rollout-seconds 250 --torch-threads 16 (24 x 250 = 12 x 500:
@@ -347,8 +348,8 @@
 #   run_g2_ppo_s2r.sh.bak_20261125_pre_clone_nodelay.
 # 2026-11-26 04:2x UTC, from episode 480,009 (stopped at its limit): --max-episodes 480000 -> 600000, nothing else changed (backup run_g2_ppo_s2r.sh.bak_20261126_pre_max600k).
 # 2026-11-26 09:1x UTC, from episode 509,159: --act-delay 14,16,1 -> 13,15,1 (live delay median 14.0, 2.5-97.5 % 12.9-16.4 ticks, n 431; Sam: training range must cover 95 %). Revert: state_ep0509159_pre_delay1316_1126.pth + run_g2_ppo_s2r.sh.bak_20261126_pre_delay1315.
-cd $HOME/cr-robot || exit 1
-export CR_ENGINE=$HOME/cr-robot/build/gen2_i/engine PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+cd $CR_REPO || exit 1
+export CR_ENGINE=$CR_REPO/build/gen2_i/engine PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 export CR_P0088=tornado,jump,log,turret,king,speed,bankrows,stomp,jumpcol
 nohup .venv/bin/python -m training.ppo_pool --run g2_ppo_s2r \
   --init runs/bc3/g2_big_L0_H10/ep4.pth \

@@ -48,7 +48,7 @@ def marker(path, blob=None):
             return f"afford_lead 1 in {r}"
     init = ((blob or {}).get("ppo") or {}).get("init") if isinstance(blob, dict) else None
     if init:
-        ip = init if os.path.isabs(init) else os.path.join("/Users/samueldoane/cr-robot", init)
+        ip = init if os.path.isabs(init) else os.path.join(str(__import__("pathlib").Path(__file__).resolve().parents[1]), init)
         r = _pocket_has(os.path.dirname(ip))
         if r:
             return f"its PPO init {init} has afford_lead in {r}"

@@ -126,7 +126,7 @@ def test_decks_per_path():
 
 
 def test_mirror_preflight_never_captures_in_the_launcher(tmp_path, monkeypatch, capsys):
-    """The launcher hands the window capture to a helper process.
+    """The launcher isolates the window check in a helper process.
 
     A process that has captured the window makes the same call hang in every
     child it starts later (macOS 26.6.2), and the driver is such a child.
@@ -142,9 +142,9 @@ def test_mirror_preflight_never_captures_in_the_launcher(tmp_path, monkeypatch, 
     monkeypatch.setattr(P.subprocess, "run", fake_run)
     for name in ("Quartz", "capture.mirror"):
         monkeypatch.delitem(sys.modules, name, raising=False)
-    P.check_mirror(geo, tmp_path / "start.png")
-    assert calls == [[sys.executable, str(Path(P.__file__).resolve()), P.MIRROR_SHOT_FLAG,
-                      str(geo), str(tmp_path / "start.png")]]
+    P.check_mirror(geo)
+    assert calls == [[sys.executable, str(Path(P.__file__).resolve()), P.MIRROR_CHECK_FLAG,
+                      str(geo)]]
     assert "Quartz" not in sys.modules and "capture.mirror" not in sys.modules
     assert "device: window" in capsys.readouterr().out
 
@@ -155,6 +155,28 @@ def test_mirror_preflight_reports_the_helper_failure(tmp_path, monkeypatch, caps
     monkeypatch.setattr(P.subprocess, "run", lambda argv, **kw: P.subprocess.CompletedProcess(
         argv, 1, stdout="no iPhone Mirroring window on screen\n"))
     with pytest.raises(SystemExit) as exc:
-        P.check_mirror(geo, tmp_path / "start.png")
+        P.check_mirror(geo)
     assert exc.value.code == 2
     assert "no iPhone Mirroring window on screen" in capsys.readouterr().err
+
+
+def test_act_launches_driver_without_preview_or_prompt(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    args = P.parse_args(["--act", "--no-video"])
+    monkeypatch.setattr(P, "parse_args", lambda: args)
+    monkeypatch.setattr(P, "REPO", tmp_path)
+    monkeypatch.setattr(P, "check_patches", lambda: None)
+    monkeypatch.setattr(P, "check_checkpoint", lambda *a, **kw: {"arch": "v3"})
+    monkeypatch.setattr(P, "check_detector", lambda path: None)
+    monkeypatch.setattr(P, "check_mirror", lambda geometry: None)
+    monkeypatch.setattr("builtins.input", lambda *a: pytest.fail("unexpected startup prompt"))
+    monkeypatch.setattr(P.subprocess, "run", lambda *a, **kw: pytest.fail("unexpected startup helper"))
+    launched = []
+    def fake_driver(cmd, **kw):
+        launched.append(cmd)
+        return SimpleNamespace(stdout=[], wait=lambda: 0)
+    monkeypatch.setattr(P.subprocess, "Popen", fake_driver)
+    assert P.main() == 0
+    assert len(launched) == 1 and "--act" in launched[0]
+    assert not list(tmp_path.rglob("start*.png"))

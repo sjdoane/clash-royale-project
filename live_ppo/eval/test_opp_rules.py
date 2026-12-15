@@ -226,6 +226,44 @@ def test_three_musk_leaves_one_musketeer_a_musketeer():
     assert w.card == CID("Musketeer")
 
 
+def _three_musk_direct(second_conf=0.9):
+    """r6, November 29: one named body at birth, then the rest of the squad."""
+    frames = {}
+    for k in range(25):
+        t = round(2.0 + k * DT, 2)
+        frames[t] = [box("three-musketeers", 6.0, 30.5 - 0.22 * k)]
+        if k >= 6:
+            frames[t].append(box("three-musketeers", 9.0, 30.0 - 0.22 * k, conf=second_conf))
+    return frames
+
+
+def test_three_musk_direct_class_records_one_cast_without_a_watch():
+    frames = _three_musk_direct()
+    _model, off = run(frames, {}, 12.0)
+    model, on = run(frames, {}, 12.0, three_musk=True)
+    assert off == []
+    (play,) = on
+    assert play.card == CID("Three Musketeers")
+    assert play.src == "yolo" and play.t == 2.0
+    assert model.spent == 9.0
+
+
+def test_three_musk_direct_class_needs_a_second_confident_body():
+    frames = _three_musk_direct(second_conf=0.4)
+    model, plays = run(frames, {}, 12.0, three_musk=True)
+    assert plays == []
+    assert model.spent == 0.0
+
+
+def test_three_musk_direct_birth_and_watch_count_as_one_cast():
+    frames = _three_musk_direct()
+    model, plays = run(frames, watch_at(7.0, 30.5, 2.0), 12.0, three_musk=True)
+    (play,) = plays
+    assert play.card == CID("Three Musketeers")
+    assert play.src == "watch"
+    assert model.spent == 9.0
+
+
 def test_three_musketeers_cost_nine():
     assert P.card_cost(CID("Three Musketeers")) == 9
 

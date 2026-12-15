@@ -57,6 +57,8 @@ def decision_hz(cli_hz=0.0, cli_ticks=0, blob=None, default=DEFAULT_HZ):
     if isinstance(blob, dict):
         ticks = blob.get("decision_ticks")
         if ticks is not None and not isinstance(ticks, bool) and float(ticks) > 0:
+            if ticks == 2.5 and blob.get("decision_tick_pattern") == [2, 3]:
+                return 4.0, "checkpoint decision_ticks"
             if float(ticks) != int(ticks):
                 raise ValueError(f"checkpoint decision_ticks must be whole engine ticks, not {ticks!r}")
             return ENGINE_TPS / int(ticks), "checkpoint decision_ticks"

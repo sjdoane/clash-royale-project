@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path("/Users/samueldoane/cr-robot")
+REPO = Path(str(__import__("pathlib").Path(__file__).resolve().parents[2]))
 PY = str(REPO / ".venv/bin/python")
 GEN2_L = REPO / "build/gen2_l/engine"
 GEN2_K = REPO / "build/gen2_k/engine"
@@ -224,7 +224,7 @@ DRV = r"""
 import json, os, sys
 run_dir, rest = sys.argv[1], sys.argv[2:]
 sys.argv = ["driver.py", "--run-dir", run_dir] + rest
-sys.path.insert(0, "/Users/samueldoane/cr-robot/live_ppo")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2]) + "/live_ppo")
 import driver as D
 out = {"bush_on": D.BUSH_ON, "cloaked_always": bool(D.ours.cloaked_always),
        "build": None if D.PROFILE is None else D.PROFILE.build,
